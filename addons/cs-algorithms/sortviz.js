@@ -227,7 +227,7 @@ SITE.widgets.sortViz = (el, arg) => {
   const presets = arg.presets || [];
   const build = () => {
     el.innerHTML = `<div class="w"><div class="wt">${T('Sorting visualizer — runs the code line by line', '排序可视化——逐行运行代码')}</div>
-    <div class="row"><select class="in al">${algs.map(k => `<option value="${k}" ${k === alg ? 'selected' : ''}>${ALG_NAME[k]} / ${ALG_ZH[k]}</option>`).join('')}</select>
+    <div class="row"><select class="in al">${algs.map(k => `<option value="${k}" data-tl-en="${attr(ALG_NAME[k])}" data-tl-zh="${attr(ALG_ZH[k])}" ${k === alg ? 'selected' : ''}>${esc(TL(ALG_NAME[k], ALG_ZH[k]))}</option>`).join('')}</select>
     <input class="in mono ar" value="${arr.join(' ')}" style="flex:1;min-width:180px"><button class="btn sm pri go">${T('Load', '载入')}</button><button class="btn sm rnd">🎲 ${T('Random', '随机')}</button></div>
     ${presets.length ? `<div class="row" style="font-size:13px">${T('Examples', '例子')}: ${presets.map(p => `<button class="btn sm ps" data-p="${p.join(' ')}">[${p.join(' ')}]</button>`).join('')}</div>` : ''}
     <div class="vz"></div></div>`;

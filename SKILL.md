@@ -43,15 +43,15 @@ If the student is not there to answer, take sensible defaults, write them at the
 
 Per chapter: list sections (follow the slide order, merge tiny ones, split huge ones), for each section choose the visual/interactive treatment and the question groups. Share the plan in a few lines, then build. Deliver after each chapter so the student can start studying and redirect early.
 
-Optional add-ons live in `addons/` (e.g. `addons/cs-algorithms/`: sorting visualizer, exact simulators, exam-layout answer sheets). List them first in the manifest `files` with a `../../addons/...` path relative to the course folder, as the demo does.
+Optional add-ons live in `addons/` (e.g. `addons/cs-algorithms/` for sorting visualizers/simulators/answer sheets, `addons/math-tex/` for offline `M(tex)`/`MD(tex)` math formulas). List them first in `manifest.json` `files` as `"addons/..."` (resolved from the repository root even when your course lives outside the repo).
 
 Files (copy `templates/course/` to `<course folder>/<Site>_src/` or similar):
 ```
-manifest.json   title, brand, default lang, version (major.minor), output name (use {version}), ordered file list
-course.js       SITE.course: id (storage namespace — never change later), savePrefix, chapters, plan, notes, credits, mock split
+manifest.json   title, brand, default lang, version (major.minor, required), output name (use {version}), ordered file list
+course.js       SITE.course: id (unique storage namespace — never leave 'course-id' or change later), savePrefix, codeLang, langs, chapters, plan, notes, credits, mock split
 glossary.js     SITE.GLOSS: english → 中文
 refreshers.js   SITE.RVX.*: collapsed background-knowledge boxes
-decks.js        DECK.bucket / flash / cloze / judge: data for built-in practice widgets
+decks.js        DECK.bucket / flash / cloze / textCloze / judge: data for built-in practice widgets
 ch1.js …        one file per chapter: SITE.chapter({...}), its custom widgets, SITE.bank('ch1', [...])
 ```
 Build: `python3 scripts/build.py <course folder>` → `<course folder>/dist/<output>.html`.
@@ -63,7 +63,7 @@ API, widget catalog and question schema: `references/authoring.md`. Teaching and
 2. **Bilingual everywhere**: every visible string is an [English, 中文] pair; the top-bar toggle switches EN / 中文 / 双语 instantly; each question also has its own translate button. Keep the lecturer's English terms visible in the Chinese text (e.g. "栈 (stack)"). In 双语 mode the two languages must never run together: the engine's `T()` puts the Chinese of any text longer than ~40 characters on its own line, marked by a side bar (short labels and headings stay inline). Use `T()`/`P()`/`L()` for every visible string and never glue English and Chinese into one string yourself.
 3. **Chapter → Section navigation** with progress; a section can be marked done.
 4. **Every concept section** = big idea → picture or hands-on widget → short notes in the lecturer's words → refresher if needed → a check-yourself quiz. Text-only sections are a defect. Abstract ideas (data-structure families, recursion, complexity, pointers, sorting) need a visual or an interaction, not more paragraphs.
-5. **Varied interaction**: step players, simulators the student drives, predict-then-reveal, drag/sort into buckets, flashcards, code cloze, valid-or-error drills, tracing tables, random generators. Mix them; do not use only MCQs.
+5. **Varied interaction**: step players, simulators the student drives, predict-then-reveal, drag/sort into buckets, flashcards, code/text cloze (`codeCloze` / `textCloze`), valid-or-error / true-or-false drills, self-graded `rubric` reasoning questions, tracing tables, random generators. Mix them; do not use only MCQs.
 6. **Know-how, not just know-what**: for every syntax or algorithm the student must write, go up the ladder: anatomy (labelled parts) → fill the blanks → judge valid vs error → write it in a realistic task. Understanding what a feature is for is not the same as being able to write it.
 7. **Every question has a "🤷 Don't know" button**. It reveals the explanation and counts as wrong, so the question enters the mistake bank. Never guess-to-pass.
 8. **Explanations for every answer**, including why the tempting wrong option is wrong.
@@ -89,13 +89,15 @@ API, widget catalog and question schema: `references/authoring.md`. Teaching and
 ```
 python3 scripts/build.py <course folder>
 python3 scripts/verify.py <course folder>/dist/<output>.html --shots /tmp/shots
+# updating a course that was delivered before: also compare with the last delivered page, so no question id changed meaning
+python3 scripts/verify.py <course folder>/dist/<new>.html --prev <last delivered>.html
 ```
 `verify.py` must print `RESULT: PASS`. Then look at the screenshots of the sections you changed (desktop and phone) — a layout that passes the script can still be ugly or confusing. Fix WARN lines unless there is a reason. Also click through one quiz in each language mode. The manual checklist is in `references/quality.md`.
 
 ## 6. Deliver
 
 - Put the built HTML where the student asked, plus the source folder next to it, with the new version number in its name (older versions into `old_versions/`). Say how to rebuild.
-- Tell the student (and anyone they share it with): opening the new file **in the same browser** keeps all progress; for another browser or device use 💾 Save & load.
+- Tell the student (and anyone they share it with): opening the new file **in the same Chromium browser** keeps progress automatically; in Firefox or for another browser/device use 💾 Save & load.
 - Tell the student in one or two lines what is new, what to do first, and any slide errors you found.
 - Do not copy slide PDFs into any repository (copyright and size). Paraphrase slides; short code examples are fine.
 - If the student asked for version control: give them the git commands (explain each command and option) and let them commit and push themselves, with their own identity. Do not add AI co-author trailers unless they ask.

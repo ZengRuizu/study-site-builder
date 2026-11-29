@@ -2,30 +2,33 @@
 """Quality gate for a built study page. Run it after every build; deliver only when it passes.
 
 Usage:
-    python3 scripts/verify.py <built.html> [--shots DIR]
+    python3 scripts/verify.py <built.html> [--shots DIR] [--prev OLD.html] [--allow-template]
 
-Needs Playwright + a Chromium browser:
-    pip install playwright && python3 -m playwright install chromium
-(If a system Chrome exists it is used automatically.)
+Needs Playwright (`pip install playwright`) and a Chromium browser: Playwright's own
+(`python3 -m playwright install chromium`) or an installed Chrome / Edge, which is used automatically.
 
 What it checks (exit code 1 if any FAIL):
-  FAIL  JavaScript errors on any page, in any of the 3 language modes
-  FAIL  a widget that throws ("Widget error" box)
-  FAIL  horizontal scrolling at phone width (375 px) on any page
-  FAIL  question-bank problems: bad answer index, empty fill answer, duplicate ids,
+  FAIL  course.id missing/placeholder ('course-id'/'site' unless --allow-template) or missing SITE.version
+  FAIL  JavaScript errors or Widget errors on any page, in any configured language mode
+  FAIL  external / non-inline runtime assets (<script src>, <link rel=stylesheet>, non-data <img>, etc.)
+  FAIL  horizontal scrolling at phone width (375 px) on any page (collapsed or expanded <details.rv>)
+  FAIL  question-bank problems: bad answer index, empty fill/rubric answer, duplicate ids,
         a random generator that throws or returns an invalid question
-  FAIL  a chapter-test question ('final' group) that is an exact copy of a section question
-  FAIL  a question without the "Don't know" button
-  WARN  a built chapter with fewer than 8 chapter-test ('final') questions
+  FAIL  chapter-test ('final') repeating section/other-bank questions or self-duplicating
+  FAIL  a question without the "Don't know" button (including inside mock exam)
+  FAIL  interaction smoke tests (Don't know recording, mock exam submit, widget buttons, keepPos)
+  FAIL  save code round-trip, conflict merge, SAVE_KEEP/tm:* protection, resolved-mistake non-resurrection,
+        undo, newer/other/invalid-fmt rejection, and damaged/cut-off checksum refusal
+  FAIL  question id stability regression when --prev OLD.html is passed
+  WARN  a built chapter with fewer than 8 chapter-test ('final') questions (unless --allow-template)
   WARN  a section with no widget AND no quiz (text only)
-  WARN  a text-heavy section (> 450 words of English) with no widget
+  WARN  a text-heavy section (> 450 words) with no widget
   WARN  generated random questions whose options repeat
 With --shots DIR it also saves a desktop and a phone screenshot of every page for visual review.
 """
 import json
 import os
 import pathlib
-import shutil
 import sys
 
 if hasattr(sys.stdout, 'reconfigure'):   # Windows consoles default to a legacy code page
@@ -34,31 +37,55 @@ if hasattr(sys.stdout, 'reconfigure'):   # Windows consoles default to a legacy 
 try:
     from playwright.sync_api import sync_playwright
 except ImportError:
-    sys.exit("Playwright missing: pip install playwright && python3 -m playwright install chromium")
+    sys.exit("Playwright missing. Install it once:\n"
+             "    pip install playwright\n"
+             "    python -m playwright install chromium   (skip this line if Chrome or Edge is installed)")
 
-CHROME_CANDIDATES = ["/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser",
-                     r"C:\Program Files\Google\Chrome\Application\chrome.exe",
-                     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"]
+# browsers already on the machine, tried when Playwright's own Chromium is not downloaded
+CHROME_CANDIDATES = [
+    "/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser", "/usr/bin/microsoft-edge",
+    r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+    r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+    r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+]
 
 
 def launch(p):
-    try:
-        return p.chromium.launch(args=["--no-sandbox"])
-    except Exception:
-        for c in CHROME_CANDIDATES:
-            if os.path.exists(c):
-                return p.chromium.launch(executable_path=c, args=["--no-sandbox"])
-        raise
+    """Playwright's Chromium → installed Chrome / Edge (channel) → known install paths."""
+    tries = [{}, {"channel": "chrome"}, {"channel": "msedge"}]
+    tries += [{"executable_path": c} for c in CHROME_CANDIDATES if os.path.exists(c)]
+    last = None
+    for t in tries:
+        try:
+            return p.chromium.launch(args=["--no-sandbox"], **t)
+        except Exception as e:   # this browser is not available — try the next one
+            last = e
+    sys.exit(f"No browser found for the check. Install Chrome or Edge, or run: python -m playwright install chromium\n({last})")
+
+
+def arg_value(args, flag):
+    if flag not in args:
+        return None
+    k = args.index(flag) + 1
+    if k >= len(args) or args[k].startswith("--"):
+        sys.exit(f"{flag} needs a value")
+    return args[k]
 
 
 def main():
-    if len(sys.argv) < 2:
+    args = sys.argv[1:]
+    if not args:
         sys.exit(__doc__)
-    path = os.path.abspath(sys.argv[1])
-    shots = sys.argv[sys.argv.index("--shots") + 1] if "--shots" in sys.argv else None
+    path = os.path.abspath(args[0])
+    shots = arg_value(args, "--shots")
+    prev_path = arg_value(args, "--prev")
+    prev_path = os.path.abspath(prev_path) if prev_path else None
+    allow_template = "--allow-template" in args
     if shots:
         os.makedirs(shots, exist_ok=True)
-    url = pathlib.Path(path).as_uri()   # file:///C:/... on Windows, spaces and non-ASCII escaped
+    url = pathlib.Path(path).as_uri()
     fails, warns = [], []
 
     with sync_playwright() as p:
@@ -73,14 +100,18 @@ def main():
         routes = pg.evaluate("SITE.chapters.flatMap(c => (c.sections||[]).map(s => c.id + '/' + s.id))")
         routes = [""] + routes + ["mistakes", "mock", "vocab", "ai", "save"]
 
-        # ---- question bank (static + generated) ----
+        # ---- course metadata + question bank (static + generated) ----
         bank = pg.evaluate("""() => {
           const bad = [], gw = [];
+          const cid = SITE.course && SITE.course.id;
+          if (!cid || cid === 'site') bad.push('course.id missing or default "site"');
+          if (!SITE.version) bad.push('SITE.version is missing');
           const chk = (q, id) => {
             if (!q.q || q.q.length !== 2) bad.push(id + ': question text must be [en, zh]');
             if (q.t === 'mcq') { if (!(q.a >= 0 && q.a < q.o.length)) bad.push(id + ': answer index out of range'); }
             else if (q.t === 'multi') { if (!Array.isArray(q.a) || !q.a.every(i => i >= 0 && i < q.o.length)) bad.push(id + ': bad multi answer'); }
             else if (q.t === 'fill') { if (!q.a || !q.a.length || !String(q.a[0]).trim()) bad.push(id + ': empty fill answer'); }
+            else if (q.t === 'rubric') { if (!q.model && !(q.rubric && q.rubric.length)) bad.push(id + ': rubric question needs model or rubric'); }
             else bad.push(id + ': unknown type ' + q.t);
           };
           let fixed = 0, gens = 0;
@@ -89,12 +120,22 @@ def main():
                 if (x.t === 'mcq' && new Set(x.o.map(o => JSON.stringify(o))).size !== x.o.length) gw.push(q.id); } }
             else { fixed++; chk(q, q.id); } });
           const ids = SITE.allQs().map(q => q.id);
-          const norm = s => s.replace(/<[^>]+>/g, '').toLowerCase().replace(/\\s+/g, ' ').trim();
+          const norm = s => String(s || '').replace(/<[^>]+>/g, '').toLowerCase().replace(/\\s+/g, ' ').trim();
+          const sig = q => norm(q.q && q.q[0]) + '||' + norm(q.q && q.q[1]) + '||' + (q.code || '');
           const dups = [], finals = {};
+          const nonFinals = SITE.allQs().filter(q => q.g !== 'final' && q.t !== 'gen');
           Object.entries(SITE.banks).forEach(([ch, qs]) => {
-            const fin = qs.filter(q => q.g === 'final'), rest = qs.filter(q => q.g !== 'final' && q.t !== 'gen');
+            const fin = qs.filter(q => q.g === 'final');
             finals[ch] = fin.length;
-            fin.forEach(f => { if (rest.some(r => norm(r.q[0]) === norm(f.q[0]) && (r.code || '') === (f.code || ''))) dups.push(f.id); });
+            const seenFin = new Set();
+            fin.forEach(f => {
+              const s0 = norm(f.q[0]) + '||' + (f.code || '');
+              const s1 = norm(f.q[1]) + '||' + (f.code || '');
+              if (nonFinals.some(r => (norm(r.q[0]) + '||' + (r.code || '') === s0) || (norm(r.q[1]) + '||' + (r.code || '') === s1))) dups.push(f.id);
+              const sf = sig(f);
+              if (seenFin.has(sf)) dups.push(f.id + ' (self-dup)');
+              seenFin.add(sf);
+            });
           });
           const built = SITE.chapters.filter(c => !c.soon).map(c => c.id);
           const F = SITE.course.focus, fw = [];
@@ -105,21 +146,40 @@ def main():
               if (!ch) fw.push('focus for unknown chapter ' + id);
               else Object.keys(f.sec || {}).forEach(k => { if (!ch.sections.some(x => x.id === k)) fw.push(id + ': focus.sec names unknown section ' + k); }); });
           }
-          return { fixed, gens, bad: [...new Set(bad)], genWarn: [...new Set(gw)], dupIds: ids.length - new Set(ids).size, dups, finals, built, fw };
+          const qSnap = SITE.allQs().map(q => ({ id: q.id, q0: norm(q.q && q.q[0]), auto: !!q._autoId }));
+          const langs = typeof allowedLangs === 'function' ? allowedLangs() : ['en', 'both', 'zh'];
+          return { cid, fixed, gens, bad: [...new Set(bad)], genWarn: [...new Set(gw)], dupIds: ids.length - new Set(ids).size, dups: [...new Set(dups)], finals, built, fw, qSnap, langs };
         }""")
+        if bank["cid"] == "course-id" and not allow_template:
+            fails.append("bank: course.id is still template placeholder 'course-id'")
         fails += [f"bank: {x}" for x in bank["bad"][:20]]
         if bank["dupIds"]:
             fails.append(f"bank: {bank['dupIds']} duplicate question ids")
         if bank["dups"]:
-            fails.append(f"chapter test repeats section questions word-for-word: {bank['dups']}")
-        for ch in bank["built"]:
-            if bank["finals"].get(ch, 0) < 8:
-                warns.append(f"{ch}: only {bank['finals'].get(ch, 0)} chapter-test ('final') questions (aim for 8+)")
+            fails.append(f"chapter test repeats section/other-bank questions or self-duplicates: {bank['dups']}")
+        if not allow_template:
+            for ch in bank["built"]:
+                if bank["finals"].get(ch, 0) < 8:
+                    warns.append(f"{ch}: only {bank['finals'].get(ch, 0)} chapter-test ('final') questions (aim for 8+)")
         warns += [f"focus: {x}" for x in bank["fw"]]
         if bank["genWarn"]:
             warns.append(f"generators with repeated options: {bank['genWarn']}")
 
+        # ---- optional previous-build positional ID stability check ----
+        if prev_path:
+            prev_pg = b.new_page(viewport={"width": 1280, "height": 900})
+            prev_pg.goto(pathlib.Path(prev_path).as_uri())
+            prev_pg.wait_for_timeout(300)
+            prev_snap = prev_pg.evaluate("SITE.allQs().map(q => ({ id: q.id, q0: String((q.q && q.q[0]) || '').replace(/<[^>]+>/g, '').toLowerCase().replace(/\\s+/g, ' ').trim() }))")
+            cur_map = {q["id"]: q["q0"] for q in bank["qSnap"]}
+            for pq in prev_snap:
+                if pq["id"] not in cur_map:
+                    fails.append(f"id-stability: question '{pq['id']}' existed in {os.path.basename(prev_path)} but was removed")
+                elif cur_map[pq["id"]] != pq["q0"] and pq["q0"] != "":
+                    fails.append(f"id-stability: question '{pq['id']}' changed text vs previous build (possible mid-bank insertion/reordering)")
+
         # ---- every page, desktop ----
+        code_pages = 0
         for r in routes:
             errs.clear()
             pg.evaluate(f"location.hash = '#/{r}'")
@@ -129,78 +189,189 @@ def main():
               const werr = [...page.querySelectorAll('.warn')].filter(x => x.textContent.includes('Widget error')).map(x => x.textContent.slice(0, 120));
               const qs = page.querySelectorAll('.q').length, dk = page.querySelectorAll('.q .dk').length;
               const widgets = page.querySelectorAll('.wmount').length, quizzes = page.querySelectorAll('.quizmount').length;
-              const en = [...page.querySelectorAll('.en')].filter(e => !e.closest('.wmount') && !e.closest('.quizmount') && !e.closest('.rv') && !e.parentElement.closest('.en'));
-              const words = en.map(e => e.textContent).join(' ').split(/\\s+/).filter(Boolean).length;
-              return { werr, qs, dk, widgets, quizzes, words };
+              const badAssets = [...document.querySelectorAll('img[src],script[src],link[rel=stylesheet][href],audio[src],video[src],iframe[src]')].map(el => el.getAttribute('src') || el.getAttribute('href')).filter(u => u && !/^(data:|blob:|#)/.test(u));
+              const clone = page.cloneNode(true);
+              clone.querySelectorAll('.wmount,.quizmount,.rv,.done-row,.navbtns,.crumb').forEach(x => x.remove());
+              if (clone.querySelector('.en')) clone.querySelectorAll('.zh').forEach(x => x.remove());
+              const txt = clone.textContent.trim();
+              const latin = txt.split(/\\s+/).filter(Boolean).length;
+              const cjk = (txt.match(/[\\u4e00-\\u9fff]/g) || []).length;
+              const words = Math.max(latin, Math.round(cjk / 2));
+              const merr = page.querySelectorAll('merror').length, codes = page.querySelectorAll('pre.code').length;
+              return { werr, qs, dk, widgets, quizzes, words, badAssets, merr, codes };
             }""")
             name = r or "home"
             if errs:
                 fails.append(f"{name}: JS error {errs[:2]}")
             if info["werr"]:
                 fails.append(f"{name}: {info['werr']}")
+            if info["merr"]:
+                fails.append(f"{name}: {info['merr']} math formula(s) with an unknown TeX command (shown in red)")
+            code_pages += 1 if info["codes"] else 0
+            if info["badAssets"]:
+                fails.append(f"{name}: external/non-inline assets break offline single-file: {info['badAssets'][:3]}")
             if info["qs"] != info["dk"]:
                 fails.append(f"{name}: {info['qs'] - info['dk']} question(s) without the Don't-know button")
             if "/" in r:
                 if info["widgets"] == 0 and info["quizzes"] == 0:
                     warns.append(f"{name}: text only — add a widget or a quiz")
                 elif info["widgets"] == 0 and info["words"] > 450:
-                    warns.append(f"{name}: {info['words']} words of English and no widget — add a picture or interaction")
+                    warns.append(f"{name}: {info['words']} words and no widget — add a picture or interaction")
             if shots:
                 pg.screenshot(path=os.path.join(shots, (name.replace('/', '_')) + "_desktop.png"), full_page=True)
 
-        # ---- language modes ----
-        for lang in ("en", "both", "zh"):
+        new_engine = pg.evaluate("[typeof saveWriteAll, typeof saveParse, typeof saveMerge, typeof savePrefix].every(t => t === 'function')")
+        if not new_engine:
+            warns.append("page was built with an older engine (no save codes): interaction and save-code checks skipped — rebuild it with the current engine")
+        if code_pages and not pg.evaluate("!!(SITE.course && SITE.course.codeLang)"):
+            warns.append(f"{code_pages} page(s) show code but SITE.course.codeLang is not set (highlighted as C++) — set it in course.js")
+        # ---- interactive smoke tests: Don't know, Mock exam, and widget controls ----
+        if new_engine:
+            ix_errs = []
+            pg.on("pageerror", lambda e: ix_errs.append(str(e)))
+            ix_bad = pg.evaluate("""async () => {
+              const bad = [];
+              const firstStatic = SITE.allQs().find(q => q.t !== 'gen');
+              if (firstStatic) {
+                const sec = SITE.chapters.flatMap(c => (c.sections || []).map(s => ({ ch: c.id, s: s.id }))).find(x => x.ch === firstStatic.ch);
+                if (sec) {
+                  location.hash = '#/' + sec.ch + '/' + sec.s;
+                  await new Promise(r => setTimeout(r, 150));
+                  const dkBtn = document.querySelector('#page .q .dk');
+                  if (dkBtn) {
+                    dkBtn.click();
+                    if (!document.querySelector('#page .q.wrong .fb.no')) bad.push('clicking Don\\'t know did not mark question wrong');
+                  }
+                }
+              }
+              // mock exam start + verify .dk on every generated/static question + submit
+              location.hash = '#/mock';
+              await new Promise(r => setTimeout(r, 150));
+              const startBtn = document.querySelector('#page [data-p="quick"]');
+              if (startBtn) {
+                startBtn.click();
+                await new Promise(r => setTimeout(r, 150));
+                const mQs = document.querySelectorAll('#mockarea .q').length;
+                const mDk = document.querySelectorAll('#mockarea .q .dk').length;
+                if (mQs > 0 && mQs !== mDk) bad.push('mock exam has questions without Don\\'t know');
+                const sub = document.querySelector('#mockarea > .row > .btn.pri');
+                if (sub) { sub.click(); sub.click(); }
+                if (mQs > 0 && !document.querySelector('#mockarea > .card')) bad.push('mock exam submit did not show result card');
+              }
+              // click widget controls across sections
+              for (const ch of SITE.chapters) {
+                for (const s of (ch.sections || [])) {
+                  location.hash = '#/' + ch.id + '/' + s.id;
+                  await new Promise(r => setTimeout(r, 80));
+                  for (const b of document.querySelectorAll('#page .w [data-a="next"], #page .w .fl, #page .w .ck, #page .w [data-v]')) {
+                    try { b.click(); } catch (e) { bad.push(ch.id + '/' + s.id + ': widget click threw ' + e.message); }
+                  }
+                  const werr = [...document.querySelectorAll('#page .warn')].filter(x => x.textContent.includes('Widget error'));
+                  if (werr.length) bad.push(ch.id + '/' + s.id + ': widget error after click');
+                }
+              }
+              saveWriteAll({}); localStorage.removeItem(savePrefix() + '_undo'); localStorage.removeItem(savePrefix() + '_meta');
+              return bad;
+            }""")
+            if ix_errs:
+                fails.append(f"interaction smoke test JS error: {ix_errs[:2]}")
+            fails += [f"interaction: {x}" for x in ix_bad]
+
+        # ---- all configured language modes across ALL routes ----
+        for lang in bank["langs"]:
             errs.clear()
             pg.evaluate(f"setLang('{lang}')")
-            for r in routes[:6]:
+            for r in routes:
                 pg.evaluate(f"location.hash = '#/{r}'")
-                pg.wait_for_timeout(120)
+                pg.wait_for_timeout(80)
+                has_werr = pg.evaluate("[...document.querySelectorAll('#page .warn')].some(x => x.textContent.includes('Widget error'))")
+                if has_werr:
+                    fails.append(f"language mode {lang} on {r or 'home'}: Widget error")
             if errs:
                 fails.append(f"language mode {lang}: JS errors {errs[:2]}")
 
-        # ---- phone width ----
+        # ---- phone width (collapsed and with details.rv expanded) ----
         m = b.new_page(viewport={"width": 375, "height": 800})
         m.goto(url)
         m.wait_for_timeout(300)
         for r in routes:
             m.evaluate(f"location.hash = '#/{r}'")
-            m.wait_for_timeout(150)
+            m.wait_for_timeout(120)
             sw = m.evaluate("document.documentElement.scrollWidth")
             if sw > 376:
                 fails.append(f"{r or 'home'}: horizontal scroll on phone (width {sw}px > 375)")
             if shots:
                 m.screenshot(path=os.path.join(shots, (r or "home").replace('/', '_') + "_phone.png"))
+            sw_exp = m.evaluate("(() => { document.querySelectorAll('#page details.rv').forEach(d => d.open = true); return document.documentElement.scrollWidth; })()")
+            if sw_exp > 376:
+                fails.append(f"{r or 'home'}: horizontal scroll on phone with <details.rv> expanded (width {sw_exp}px > 375)")
 
-        # ---- save code: export → wipe → import must give back exactly the same data ----
-        sp = b.new_page()
-        sp.goto(url)
-        sp.wait_for_timeout(300)
-        rt = sp.evaluate("""async () => {
-          const bad = [], canon = x => Array.isArray(x) ? x.map(canon) : x && typeof x === 'object' ? Object.keys(x).sort().reduce((o, k) => (o[k] = canon(x[k]), o), {}) : x;
-          const same = (a, b) => JSON.stringify(canon(a)) === JSON.stringify(canon(b)), strip = d => { const o = Object.assign({}, d); delete o.lang; return o; };
-          const ids = SITE.allQs().filter(q => q.t !== 'gen').slice(0, 3).map(q => q.id), now = Date.now();
-          LS.set('stats', Object.fromEntries(ids.map((id, i) => [id, { c: i, w: 1, h: '01', t: now - i, g: 'B. “quoted” 中文' }])));
-          LS.set('wrong', ids.slice(0, 1)); LS.set('done', { 'x/s1': 1 }); LS.set('wtext', { t1: 'line 1\\nline 2 ✓ 中文' }); LS.set('wrec', { 'k:1': { n: 1, last: 2, of: 3, bp: 66, t: now } }); LS.set('lang', 'both');
-          const before = saveRead(), e = await saveExport();
-          if (!/^SSB-SAVE fmt\\d+ .* check [0-9a-f]{8}\\n[zj]/.test(e.code)) bad.push('save code: header line or payload missing');
-          if (!/_save_.*\\d{4}-\\d\\d-\\d\\d_\\d{4}_.+\\.txt$/.test(e.file)) bad.push('save file name lacks date/time/browser: ' + e.file);
-          saveWriteAll({ lang: 'en' });
-          let P; try { P = await saveParse(e.code); } catch (x) { bad.push('own save code rejected: ' + x.message); return bad; }
-          saveApply(P, 'replace');
-          if (!same(strip(saveRead()), strip(before))) bad.push('replace import does not restore the exported data');
-          if (LS.get('lang') !== 'en') bad.push('import overwrote a device preference (lang)');
-          saveApply(P, 'merge');
-          if (!same(strip(saveRead()), strip(before))) bad.push('merging a save into identical data changed it');
-          saveUndo();
-          if (!same(strip(saveRead()), strip(before))) bad.push('undo did not restore the data before the import');
-          const lines = e.code.split('\\n'), mid = lines[1].length >> 1;
-          for (const [name, txt] of [['changed character', lines[0] + '\\n' + lines[1].slice(0, mid) + (lines[1][mid] === 'A' ? 'B' : 'A') + lines[1].slice(mid + 1)], ['cut off', lines[0] + '\\n' + lines[1].slice(0, mid)]]) {
-            try { await saveParse(txt); bad.push('a ' + name + ' save code was accepted'); } catch (x) { if (x.message !== 'damaged') bad.push(name + ': wrong error ' + x.message); } }
-          try { await saveParse(e.code.replace(/\\n/, '\\n   ').replace(/(.{40})/, '$1')); } catch (x) { bad.push('save code with extra spaces/line breaks rejected'); }
-          saveWriteAll({}); localStorage.removeItem(savePrefix() + '_undo');
-          return bad;
-        }""")
-        fails += [f"save: {x}" for x in rt]
+        # ---- save code: round-trip, conflict merge, device-pref protection, error paths ----
+        if new_engine:
+            sp = b.new_page()
+            sp.goto(url)
+            sp.wait_for_timeout(300)
+            rt = sp.evaluate("""async () => {
+              const bad = [], canon = x => Array.isArray(x) ? x.map(canon) : x && typeof x === 'object' ? Object.keys(x).sort().reduce((o, k) => (o[k] = canon(x[k]), o), {}) : x;
+              const same = (a, b) => JSON.stringify(canon(a)) === JSON.stringify(canon(b)), strip = d => { const o = Object.assign({}, d); delete o.lang; return o; };
+              const ids = SITE.allQs().filter(q => q.t !== 'gen').slice(0, 3).map(q => q.id), now = Date.now();
+              LS.set('stats', Object.fromEntries(ids.map((id, i) => [id, { c: i, w: 1, h: '01', t: now - i, g: 'B. “quoted” 中文' }])));
+              LS.set('wrong', ids.slice(0, 1)); LS.set('done', { 'x/s1': 1 }); LS.set('wtext', { t1: 'line 1\\nline 2 ✓ 中文' }); LS.set('wrec', { 'k:1': { n: 1, last: 2, of: 3, bp: 66, t: now } }); LS.set('lang', 'both');
+              const before = saveRead(), e = await saveExport();
+              if (!/^SSB-SAVE fmt\\d+ .* check [0-9a-f]{8}\\n[zj]/.test(e.code)) bad.push('save code: header line or payload missing');
+              if (!/_save_.*\\d{4}-\\d\\d-\\d\\d_\\d{4}_.+\\.txt$/.test(e.file)) bad.push('save file name lacks date/time/browser: ' + e.file);
+              saveWriteAll({ lang: 'en' });
+              let P; try { P = await saveParse(e.code); } catch (x) { bad.push('own save code rejected: ' + x.message); return bad; }
+              saveApply(P, 'replace');
+              if (!same(strip(saveRead()), strip(before))) bad.push('replace import does not restore the exported data');
+              if (LS.get('lang') !== 'en') bad.push('import overwrote a device preference (lang)');
+              saveApply(P, 'merge');
+              if (!same(strip(saveRead()), strip(before))) bad.push('merging a save into identical data changed it');
+              saveUndo();
+              if (!same(strip(saveRead()), strip(before))) bad.push('undo did not restore the data before the import');
+
+              // conflict merge: device prefs (gloss, budget, tm:*) unset locally must not be imported; custom {t} newer wins; cleared wrong stays cleared
+              const cur = {
+                stats: { [ids[0]]: { c: 1, w: 1, h: '01', t: 200 }, [ids[1]]: { c: 0, w: 1, h: '0', t: 100 } },
+                wrong: [],
+                customObj: { item1: { val: 'old-local', t: 100 } }
+              };
+              const imp = {
+                lang: 'zh', gloss: false, budget: 99, 'tm:s1': 500,
+                stats: { [ids[0]]: { c: 0, w: 1, h: '0', t: 150 }, [ids[1]]: { c: 1, w: 1, h: '01', t: 250 } },
+                wrong: [ids[0]],
+                customObj: { item1: { val: 'new-remote', t: 300 } }
+              };
+              const merged = saveMerge(cur, imp);
+              if ('gloss' in merged || 'budget' in merged || 'tm:s1' in merged) bad.push('saveMerge imported unset device preferences or timers');
+              if (merged.customObj.item1.val !== 'new-remote') bad.push('saveMerge let older local {t} object overwrite newer imported record');
+              if (merged.stats[ids[1]].t !== 250 || merged.stats[ids[0]].t !== 200) bad.push('saveMerge did not keep newest stats record');
+              if (merged.wrong.includes(ids[0])) bad.push('saveMerge resurrected a resolved mistake from older save');
+
+              // replace must also preserve local tm:* and exclude imported gloss/budget/tm:* when unset locally
+              saveWriteAll({ lang: 'en', 'tm:local': 42 });
+              saveApply({ fmt: SAVE_FMT, id: SITE.course.id, data: { gloss: false, budget: 99, 'tm:remote': 10, stats: cur.stats } }, 'replace');
+              if (LS.get('gloss', 'unset') !== 'unset' || LS.get('tm:local') !== 42 || LS.get('tm:remote', null) !== null) bad.push('replace mode did not protect device preferences and timers');
+
+              // error paths: damaged, cut-off, newer fmt, other site, invalid fmt=0
+              const lines = e.code.split('\\n'), mid = lines[1].length >> 1;
+              for (const [name, txt] of [['changed character', lines[0] + '\\n' + lines[1].slice(0, mid) + (lines[1][mid] === 'A' ? 'B' : 'A') + lines[1].slice(mid + 1)], ['cut off', lines[0] + '\\n' + lines[1].slice(0, mid)]]) {
+                try { await saveParse(txt); bad.push('a ' + name + ' save code was accepted'); } catch (x) { if (x.message !== 'damaged') bad.push(name + ': wrong error ' + x.message); }
+              }
+              const mkCode = obj => { const l = 'j' + saveB64(new TextEncoder().encode(JSON.stringify(obj))); return 'SSB-SAVE fmt' + obj.fmt + ' · check ' + saveHash(l) + '\\n' + l; };
+              for (const [name, obj, want] of [
+                ['newer fmt', { fmt: SAVE_FMT + 1, id: SITE.course.id, data: {} }, 'newer'],
+                ['other site', { fmt: SAVE_FMT, id: 'other-course-xyz', data: {} }, 'other'],
+                ['invalid fmt 0', { fmt: 0, id: SITE.course.id, data: {} }, 'damaged'],
+                ['invalid fmt str', { fmt: 'bad', id: SITE.course.id, data: {} }, 'damaged']
+              ]) {
+                try { await saveParse(mkCode(obj)); bad.push(name + ' was accepted'); } catch (x) { if (x.message !== want) bad.push(name + ': wrong error ' + x.message); }
+              }
+              try { await saveParse(e.code.replace(/\\n/, '\\n   ').replace(/(.{40})/, '$1')); } catch (x) { bad.push('save code with extra spaces/line breaks rejected'); }
+              saveWriteAll({}); localStorage.removeItem(savePrefix() + '_undo'); localStorage.removeItem(savePrefix() + '_meta');
+              return bad;
+            }""")
+            fails += [f"save: {x}" for x in rt]
         b.close()
 
     print(json.dumps({"pages": len(routes), "fixed_questions": bank["fixed"], "generators": bank["gens"],

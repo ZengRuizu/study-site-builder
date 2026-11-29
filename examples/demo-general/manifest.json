@@ -1,0 +1,15 @@
+{
+  "title": "Quantitative Reasoning v{version} · demo course",
+  "brand": "<b>Quant</b> <span class=\"mr\">demo course</span> <small style=\"color:var(--muted);font-weight:500\">v{version}</small>",
+  "lang": "both",
+  "version": "1.0",
+  "output": "index.html",
+  "files": [
+    "addons/math-tex/tex.js",
+    "course.js",
+    "glossary.js",
+    "refreshers.js",
+    "decks.js",
+    "ch1.js"
+  ]
+}

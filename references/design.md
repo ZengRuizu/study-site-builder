@@ -6,7 +6,7 @@ Read this before you change how progress is stored, change question ids, or deli
 
 - Progress is in the browser's `localStorage`, **not in the HTML file**. Every key is `<course.id>:<name>` (`LS.get/set` adds the prefix).
 - Chromium browsers (Chrome, Edge, Opera, Brave) give all `file://` pages one shared storage, so **a newer version of the file opened in the same browser keeps the progress automatically**, whatever the file name or folder (tested). Firefox may treat each file as its own site; other browsers and devices never share storage.
-- Therefore: **`course.id` never changes** after students use the page, and a site must never write progress anywhere but `LS`.
+- Therefore: **`course.id` never changes** after students use the page, must not stay `'course-id'` or `'site'` (enforced by `build.py` and `verify.py`), and a site must never write progress anywhere but `LS`. `LS.set` displays an on-page backup warning if storage is full or blocked.
 
 | Key | Content |
 |---|---|
@@ -27,7 +27,7 @@ Records are stored by question id, and ids are **positional** (`m2-14`) unless s
 ## 3. Storage format version (`SAVE_FMT`, engine)
 
 - `SAVE_FMT` is the version of the **data structure**, independent of the page version. Data without `_meta` is format 1 (the original structure).
-- On start, `saveBoot()` stamps `_meta`. Older format → runs `SAVE_MIGRATE[n]` step by step and writes the result. Newer format (an old file opened after a new one) → touches nothing and shows a warning to open the newest file.
+- On start, `saveBoot()` validates `fmt` (integer `>= 1`), stamps `_meta`. Older format → runs `SAVE_MIGRATE[n]` step by step and writes the result (never advancing `_meta.fmt` if migration fails). Newer format (an old file opened after a new one) → touches nothing and shows a warning to open the newest file.
 - **Bump `SAVE_FMT` only when the structure of stored data changes**, and in the same change add `SAVE_MIGRATE[old] = data => newData` plus a round-trip test. Adding a new key is not a structure change.
 
 ## 4. Save codes (💾 Save & load, `#/save`)
@@ -41,10 +41,10 @@ z<base64 of gzip(JSON)>
 - **Line 1** is for people: storage format, site title and page version, course id, export time with time zone, browser and OS (from the user agent — approximate: Brave reports Chrome), counts, and an FNV-1a checksum of line 2.
 - **Line 2** is the payload: `z` + base64(gzip(JSON)), or `j` + base64(JSON) where `CompressionStream` is missing. JSON = `{ fmt, id, title, site, at, tz, browser, data }`, `data` = every key under the prefix except `_meta` and `_undo`.
 - File name: `<savePrefix>_save_v<version>_<YYYY-MM-DD>_<HHMM>_<Browser>-<OS>.txt` (`SITE.course.savePrefix`, default `course.id`). `.txt` because line 1 makes it not pure JSON, and every phone can open text.
-- Import refuses: no `SSB-SAVE` line; checksum mismatch (cut off or edited in a chat app); a newer format; another course id. Whitespace and line breaks inside the payload are ignored.
+- Import refuses: no `SSB-SAVE` line; checksum mismatch (cut off or edited in a chat app); invalid/non-integer `fmt`; a newer format; another course id. Whitespace and line breaks inside the payload are ignored.
 - Before writing, the current data is copied to `_undo`; the write is all-or-nothing (restored on error); the student can undo the last import.
-- **Merge** (default): per question / widget / word keep the record with the newer `t`; mistake bank and done sections = union; `mockbest` = max; written answers = the longer text; device preferences (`lang`, `gloss`, `budget`, timers) stay. **Replace**: the browser becomes exactly the save, except device preferences.
-- `verify.py` runs export → wipe → import → compare, merge-into-identical, undo, and damaged/cut-off codes on every build.
+- **Merge** (default): device preferences (`lang`, `gloss`, `budget`, `tm:*` timers) are skipped before merging so unset preferences are never imported; per question / widget / word / timestamped custom `{ t }` object keep the record with the newer `t`; `wrong` preserves resolved mistakes when the local record resolved more recently; done sections = union; `mockbest` = max; written answers = the longer text. **Replace**: the browser becomes exactly the save, except `SAVE_KEEP` and `tm:*` timers.
+- `verify.py`  runs export → wipe → import → compare, conflict merge, `SAVE_KEEP`/`tm:*` protection, undo, invalid/`newer`/`other` error checks, and damaged/cut-off codes on every build. Pass `--prev OLD.html` to verify positional ID stability across releases.
 
 ## 5. Page versions
 

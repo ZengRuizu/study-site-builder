@@ -49,7 +49,7 @@
 </tr>
 </table>
 
-每个网站还包括：10 多种练习（单选、多选、填空、拖拽归类、代码填空、判断速刷、记忆卡）、课件默认你已经会的背景知识（折叠显示）、生词本、每章一套全新题目的章节测试，以及计时模拟考。
+每个网站还包括：12 多种练习（单选、多选、填空、评分要点自评简答、拖拽归类、代码填空、文本完形填空、判断速刷、记忆卡）、离线数学公式（`addons/math-tex/`）、多语言代码高亮（`cpp`/`python`/`js`/`java`/`sql`/`plain`）、折叠背景知识回顾、生词本、每章一套全新题目的章节测试，以及计时模拟考。
 
 ## 快速开始
 
@@ -94,9 +94,11 @@ Codex 和 Claude Code 在启动时加载 skill——装好后重启一次。
 - **Claude 应用（claude.ai）：** 把仓库下载成 zip，在设置的 Skills 部分上传；需要开启代码执行。
 - **不支持 skill 的智能体：** 它们会读 `AGENTS.md`，再跳到 `SKILL.md`。
 - **手动构建一门课：** `python scripts/build.py examples/demo-sorting` → `examples/demo-sorting/dist/index.html`（macOS/Linux 用 `python3`）。
-- **质量门禁：** `pip install playwright && python -m playwright install chromium`，然后 `python scripts/verify.py <生成的.html>`（必须输出 `RESULT: PASS`）。
+- **质量门禁：** `python3 scripts/verify.py <生成的.html>`（需要 Playwright；电脑上装了 Chrome 或 Edge 会直接用，否则运行 `python -m playwright install chromium`；必须输出 `RESULT: PASS`）。
+- **单元测试：** `node --test tests/test_engine.mjs` 与 `python3 -m unittest discover -s tests`。
+- **参与贡献：** 见 [CONTRIBUTING.md](CONTRIBUTING.md) 了解扩展包规范与本地测试命令。
 
-需要：Python 3；Node（可选，语法检查）；Playwright + Chromium（可选，质量门禁）。
+需要：Python 3；Node（语法检查与单元测试）；Chromium / Chrome（或 Playwright + Chromium）用于质量门禁。
 </details>
 
 ## 工作原理
@@ -118,11 +120,13 @@ SKILL.md            给智能体的说明（skill 本体）
 AGENTS.md           给非 Claude 智能体的入口
 engine/             内联进每个网站的运行时
 scripts/            build.py · verify.py（质量门禁）
-references/         编写 API · 教学设计规则 · 质量清单
-templates/course/   新课程的起点
-addons/             可选组件包（cs-algorithms：排序可视化、考卷格式答题纸）
-examples/           demo-sorting——示例课程源码
-docs/               构建好的示例（GitHub Pages）+ 截图
+references/         编写 API · 教学设计规则 · 质量清单 · 存储与版本规则
+templates/course/   通用学科新课程起点模板
+addons/             可选组件包（cs-algorithms：排序可视化/答题纸 · math-tex：离线数学公式）
+examples/           demo-sorting（CS 示例）· demo-general（微积分与定量推理示例）
+tests/              Node 引擎单元测试 · Python 构建与 CLI 测试
+docs/               构建好的示例（GitHub Pages）+ 架构与设计核对（ARCHITECTURE.md）+ 截图
+CONTRIBUTING.md     贡献指南与扩展组件契约
 ```
 
 ## 版权——请务必阅读

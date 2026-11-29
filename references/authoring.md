@@ -11,7 +11,7 @@ All course files are plain JavaScript run in order (manifest `files`) inside one
 | `L([[en, zh], …], ordered?)` | list; an item can also be raw HTML |
 | `BOX(kind, en, zh)` | callout; kind = `note` · `tip` · `warn` (common mistake) · `exam` (exam focus) |
 | `K('code')` | inline code |
-| ``C`…` `` | highlighted code block (raw string — no escaping needed; indentation is removed) |
+| ``C`…` `` | highlighted code block (raw string — no escaping needed; indentation is removed; uses `SITE.course.codeLang`: `cpp` \| `python` \| `js` \| `java` \| `sql` \| `plain`; not set = `cpp`, so set it for every course) |
 | `RV(en, zh, html)` | collapsed refresher ("Refresher: …" / "知识回顾：…") |
 | `W(name, arg)` | mount a widget (arg is any JSON value) |
 | `QZ(ch, groups, [titleEn, titleZh])` | mount a quiz with the questions of chapter `ch` whose `g` is in `groups` (comma-separated string) |
@@ -19,7 +19,7 @@ All course files are plain JavaScript run in order (manifest `files`) inside one
 | `<div class="grid2">…</div>` / `grid3` | side-by-side cards (stack on phones) |
 | `<table class="t">` | table (scrolls inside itself on phones) |
 
-Utilities: `$`, `$$`, `esc`, `shuffle`, `rint(a, b)`, `distinctInts(n, lo, hi)`, `codeHTML(raw)`, `highlightLines(pre, [lineNos])`, `LS.get/set` (namespaced storage).
+Utilities: `$`, `$$`, `esc`, `TL(en, zh)` (plain text for `<option>`/`title`), `shuffle`, `rint(a, b)`, `distinctInts(n, lo, hi)`, `codeHTML(raw, cls, lang)`, `highlightLines(pre, [lineNos])`, `LS.get/set` (namespaced storage), `SITE.onLang(fn)`. Language modes can be restricted or relabeled via `SITE.course.langs` (e.g. `['zh']`) and `SITE.course.langLabels`.
 
 ## Chapters
 
@@ -44,11 +44,15 @@ CSS classes ready to use inside widgets: `.w` (frame), `.wt` (title), `.row` (bu
 |---|---|---|
 | `bucketGame` | classify items into 2–4 groups (linear vs non-linear, valid vs invalid, O(n) vs O(n²)) | `DECK.bucket.id = {t, buckets:[[en,zh]…], items:[[en,zh,bucketIndex,[noteEn,noteZh]?]…], code?}` |
 | `flashcards` | definitions, lists the lecturer wants word-for-word | `DECK.flash.id = {t, cards:[[frontEn,frontZh,backEn,backZh]…]}` |
-| `codeCloze` | learning to WRITE syntax: blanks inside real code | `DECK.cloze.id = {t, given?, code: String.raw\`… ⟦answer¦alternative⟧ …\`, note?}` — `given` = everything the exam question shows before the code (usage example, file contents, expected output). **A blank must never require a name the student cannot see.** |
-| `judgeDrill` | "valid or compile error?" with the reason | `DECK.judge.id = {t, labels?, items:[[code, 1/0, whyEn, whyZh]…]}` |
+| `codeCloze` | learning to WRITE syntax: blanks inside real code | `DECK.cloze.id = {t, lang?, given?, code: String.raw\`… ⟦answer¦alternative⟧ …\`, note?}` — `given` = everything the exam question shows before the code. **A blank must never require a name the student cannot see.** |
+| `textCloze` | fill blanks in prose, definitions, formulas, or legal/medical rules | `DECK.textCloze.id = {t, given?, text: [en, zh] \| str, note?, caseSensitive?}` — blanks use `⟦answer¦alt⟧`. |
+| `judgeDrill` | "valid or compile error?" / "true or fallacy?" one item at a time | `DECK.judge.id = {t, lang?, labels?, items:[[codeOrText, 1/0, whyEn, whyZh]…]}` |
 | `stepPlayer(el, steps, drawStep, {speed})` | a function (not a widget) for any step-by-step animation with ⏮ ◀ ▶ ⏵ ⏭ controls | `drawStep(step, index)` redraws |
 
-AI hand-over: `#/ai` builds a Markdown report from the stored history (`aiReport()`). Optional `SITE.course.ai = '…'` replaces the default instructions to the AI. Give widget records a readable name: `wRec(key, got, total, label)`.
+AI hand-over: `#/ai` builds a Markdown report from the stored history (`aiReport()`). Optional `SITE.course.ai = '…'` replaces the default instructions to the AI. Give widget records a readable name: `wRec(key, got, total, label)` and register custom widget-key prefixes in `SITE.wKinds[prefix] = 'label'`.
+
+### Offline math add-on (`addons/math-tex/tex.js`)
+Include `"addons/math-tex/tex.js"` in `manifest.json` `files` to use `M(tex)` (inline MathML) and `MD(tex)` (display MathML) across any section, card, refresher, or question.
 
 Progress helpers: question history and mastery are automatic (`stats[id] = {c, w, h, t}`, mastered = last two right). For a widget with a score call `wRec('my:' + id, got, total)` when it is checked and put `wRecHTML('my:' + id)` next to the score. For any Next/Step button that changes content above it, wrap the update in `keepPos(button, () => …)`.
 
@@ -92,11 +96,12 @@ SITE.bank('ch1', [
   { g: 'concept', t: 'mcq',   q: [en, zh], o: [[en, zh], …] | ['A', 'B'], a: 0, e: [en, zh] },
   { g: 'concept', t: 'multi', q: [en, zh], o: […], a: [0, 2], e: [en, zh] },
   { g: 'trace',   t: 'fill',  q: [en, zh], code: `…`, a: ['main', 'also accepted'], ph: 'placeholder', e: [en, zh] },
+  { g: 'reason',  t: 'rubric', q: [en, zh], model: [en, zh], rubric: [[ptEn, ptZh], …], e: [en, zh] },
   { g: 'gen',     t: 'gen',   make: () => ({ t: 'fill' | 'mcq', q, o?, a, e, code? }) },
   { g: 'final',   t: 'mcq',   … },   // chapter test: NEW variants only
 ]);
 ```
-- Optional on any question: `code` (shown highlighted), `html` (e.g. an SVG), `ecode` (code inside the explanation), `id`.
+- Optional on any question: `code` (shown highlighted), `codeLang`, `html` (e.g. an SVG), `ecode` (code inside the explanation), `id`.
 - Fill answers are compared case-insensitively; spaces, brackets and commas are normalised; list every acceptable form.
 - **Ids are positional** (`ch1-1`, `ch1-2`, …) unless you set `id`. The mistake bank and stats are stored by id, so after students start using the page: **append new questions at the end of a bank** (or give explicit ids). Never insert in the middle or reorder. Same for widget record keys. See `references/design.md`.
 - Group names are free (`concept`, `trace`, `code`, `gen`, `final` …). `final` is the chapter test; `gen` holds generators.
@@ -132,4 +137,4 @@ Tag each past-paper question with its chapter (`c: 'ch3'`), so the banner can li
 
 ## Build
 
-`python3 scripts/build.py <course folder> [--out file.html]` — refuses `</script` inside course files (write `<\/script>` if you must), runs `node --check` when Node exists, writes `<course folder>/dist/<output>`.
+`python3 scripts/build.py <course folder> [--out file.html] [--allow-template]` — requires `version` (`major.minor`), rejects placeholder `course.id` (`'course-id'` / `'site'`) unless `--allow-template`, resolves `"addons/..."` from the repository root, refuses `</script` and external `<script>`/`<link>`/`<img>` tags, runs `node --check` when Node exists, and writes `<course folder>/dist/<output>`.

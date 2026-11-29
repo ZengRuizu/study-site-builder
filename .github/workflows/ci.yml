@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install Playwright Chromium
+        run: |
+          pip install playwright
+          python3 -m playwright install chromium
+
+      - name: Run Node engine and addon unit tests
+        run: node --test tests/test_engine.mjs
+
+      - name: Run Python build & CLI tests
+        run: python3 -m unittest discover -s tests -v
+
+      - name: Build and verify examples & template
+        run: |
+          python3 scripts/build.py examples/demo-sorting --out /tmp/demo-sorting.html
+          python3 scripts/verify.py /tmp/demo-sorting.html
+          python3 scripts/build.py examples/demo-general --out /tmp/demo-general.html
+          python3 scripts/verify.py /tmp/demo-general.html
+          python3 scripts/build.py templates/course --allow-template --out /tmp/template.html
+          python3 scripts/verify.py /tmp/template.html --allow-template

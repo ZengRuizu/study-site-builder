@@ -2,6 +2,7 @@
    The "sample test" is FICTIONAL — it only shows how real past papers drive the site. */
 SITE.course = {
   id: 'ssb-demo-sorting',
+  codeLang: 'cpp',
   lang: 'both',
   title: ['Sorting Algorithms — demo course', '排序算法——示例课程'],
   chapters: [

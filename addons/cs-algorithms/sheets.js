@@ -3,6 +3,7 @@
    Every widget: fill the boxes like on the answer booklet → Check / Show answer / New data.
    ===================================================================== */
 (function () {
+  if (typeof SITE !== 'undefined' && SITE.wKinds) SITE.wKinds.t1 = 'answer sheet';
   const css = `
   .t1 .t1i{width:3.3em;padding:4px 3px;text-align:center;font-family:var(--mono);font-size:13.5px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink)}
   .t1 .t1i.m{width:6.5em}.t1 .t1i.w{width:12em;text-align:left}.t1 .t1i.xw{width:100%;max-width:26em;text-align:left}
@@ -33,7 +34,7 @@ const t1cmpVal = (got, exp) => {           // '-' / 'none' / empty-ish for an ex
   return t1norm(got) === t1norm(exp);
 };
 const t1in = (k, cls = '', ph = '') => `<input class="t1i ${cls}" data-k="${k}" placeholder="${ph}" autocomplete="off" spellcheck="false">`;
-const t1sel = (k, opts) => `<select class="t1i" data-k="${k}"><option value="">?</option>${opts.map(o => `<option value="${attr(o[0])}">${o[1]}</option>`).join('')}</select>`;
+const t1sel = (k, opts) => `<select class="t1i" data-k="${k}"><option value="">?</option>${opts.map(o => o.length > 2 ? `<option value="${attr(o[0])}" data-tl-en="${attr(o[1])}" data-tl-zh="${attr(o[2])}">${esc(TL(o[1], o[2]))}</option>` : `<option value="${attr(o[0])}">${o[1]}</option>`).join('')}</select>`;
 
 /** generic answer-sheet form.
  *  spec: { title, intro, body (html with t1in/t1sel keys), exp: {key: expected | {v, cmp}}, model (html shown with the answer), newData (fn → redraw) } */
@@ -198,7 +199,7 @@ SITE.widgets.sheetPass = (el, arg = {}) => {
     if (!arr || arg.random) arr = T1RANDARR(rint(5, 6), 1, 60);
     const P_ = T1.passes(arr, alg), n = arr.length, exp = {}, counts = arg.counts !== false && ['ibubble', 'iselection', 'bubble', 'selection', 'selmin'].includes(alg);
     let tc = 0, ts = 0;
-    let body = `${arg.fixed ? '' : `<div class="t1row">${T('Algorithm', '算法')}: <select class="algsel in">${Object.entries(T1_ALG).map(([k, v]) => `<option value="${k}" ${k === alg ? 'selected' : ''}>${v[1]} · ${v[0]}</option>`).join('')}</select></div>`}
+    let body = `${arg.fixed ? '' : `<div class="t1row">${T('Algorithm', '算法')}: <select class="algsel in">${Object.entries(T1_ALG).map(([k, v]) => `<option value="${k}" data-tl-en="${attr(v[0])}" data-tl-zh="${attr(v[1])}" ${k === alg ? 'selected' : ''}>${esc(TL(v[0], v[1]))}</option>`).join('')}</select></div>`}
       <div class="t1row"><b>${T(T1_ALG[alg][0], T1_ALG[alg][1])}</b></div><div class="t1lab">${T('Initial array', '初始数组')}</div>${t1arrShow(arr)}`;
     P_.forEach((p, k) => {
       p.a.forEach((v, i) => exp[`p${k}_${i}`] = String(v));
@@ -262,7 +263,7 @@ SITE.widgets.sheetRec = (el, arg = {}) => {
       exp[`k${k}`] = 'base' in f ? 'base' : 'general';
       if (!('base' in f)) exp[`n${k}`] = f.next.join(', ');
       body += `${k ? `<div class="t1arrow">↓ ${T('calls', '调用')}</div>` : ''}<div class="t1frame" style="margin-left:${Math.min(k, 4) * 8}px"><div class="t1row"><code>${fn}(</code>${k ? t1in('a' + k, 'm') : `<b>${f.args.join(', ')}</b>`}<code>)</code>
-        <span>${T('case', '情况')}: ${t1sel('k' + k, [['base', 'base / 基本'], ['general', 'general / 一般']])}</span></div>
+        <span>${T('case', '情况')}: ${t1sel('k' + k, [['base', 'base', '基本'], ['general', 'general', '一般']])}</span></div>
         <div class="t1row">${'base' in f ? `<span class="t1lab">${T('no further call', '不再调用')}</span>` : `<span>${T('next call', '下一次调用')}: <code>${fn}(</code>${t1in('n' + k, 'm')}<code>)</code></span>`}
         <span>↑ return ${t1in('r' + k, 'm')}</span></div></div>`;
       if (k === 0) exp[`a0`] = undefined;

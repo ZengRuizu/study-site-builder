@@ -1,12 +1,18 @@
 # Quality checklist
 
-Run `scripts/verify.py` first. It checks automatically:
-- no JavaScript error on any page in any language mode; no widget error
-- no horizontal scrolling at 375 px
-- every question has the "Don't know" button
-- question bank: valid answer indexes, non-empty fill answers, unique ids, generators run 200× without throwing
-- chapter test has no word-for-word copies of section questions; warns under 8 chapter-test questions
+Run `scripts/verify.py` first (`--prev OLD.html` when updating an existing course). It checks automatically (via Playwright; an installed Chrome or Edge is used when Playwright's Chromium is not downloaded):
+- valid `course.id` (not `'course-id'`/`'site'`) and `SITE.version`
+- no JavaScript error or `"Widget error"` on any page, in any configured language mode
+- no external / non-inline runtime assets (`<script src>`, `<link rel=stylesheet>`, non-`data:` `<img>`)
+- no horizontal scrolling at 375 px (both collapsed and with `<details.rv>` expanded)
+- every question (including inside Mock exam) has the "Don't know" button
+- interactive smoke tests (Don't know recording, Mock exam submit, widget button clicks)
+- question bank: valid answer indexes, non-empty fill/rubric answers, unique ids, generators run 200× without throwing
+- chapter test has no duplicates of section/other-bank questions (EN/ZH/code) or self-duplicates; warns under 8 chapter-test questions
+- save-code round-trip, conflict merge, `SAVE_KEEP`/`tm:*` protection, undo, and error-path rejection
 - warns on text-only sections and long sections without a widget
+
+Also run repository unit tests: `node --test tests/test_engine.mjs` and `python3 -m unittest discover -s tests`.
 
 Then check by eye (screenshots from `--shots`, or open the page):
 - [ ] Every section you changed: looks clean on desktop and phone; nothing overlaps; diagrams readable at phone width.

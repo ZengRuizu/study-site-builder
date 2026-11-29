@@ -20,7 +20,7 @@ ${QZ('ch1', 'concept')}
 
 { id: 's2', t: ['Practice formats', '练习形式'], html: () => `
 ${W('bucketGame', 'example')}
-${W('codeCloze', 'example')}
+${W('textCloze', 'example')}
 ${W('judgeDrill', 'example')}
 ${QZ('ch1', 'gen', ['🎲 Random drills (unlimited)', '🎲 随机练习（无限）'])}
 `},
@@ -49,13 +49,16 @@ SITE.widgets.exampleCounter = el => {
 
 /* Question bank. Groups: section quizzes use any name ('concept' …); 'gen' = random generators;
    'final' = the chapter test — NEW variants of the section questions, never copies (verify.py fails on copies).
-   Fill answers: a: ['main answer', 'accepted alternative']. Compare is case-insensitive, extra spaces/brackets ignored. */
+   Question types: mcq, multi, fill, rubric (open answer + model answer & grading checklist), gen. */
 SITE.bank('ch1', [
  { g: 'concept', t: 'mcq', q: ['A multiple-choice question?', '一道单选题？'], o: [['Right option', '正确选项'], ['Wrong option', '错误选项']], a: 0,
    e: ['Why it is right (and why the trap option is wrong).', '为什么对（以及陷阱选项为什么错）。'] },
  { g: 'concept', t: 'multi', q: ['Select all that apply.', '选出全部正确项。'], o: ['A', 'B', 'C'], a: [0, 2] },
- { g: 'concept', t: 'fill', q: ['What is printed?', '输出是什么？'], code: `cout << 7 / 2;`, a: ['3'], e: ['int / int drops the decimals.', 'int / int 丢掉小数。'] },
- { g: 'gen', t: 'gen', make: () => { const a = rint(10, 99), b = rint(2, 9);
-   return { t: 'fill', q: [`What is <code>${a} / ${b}</code> in C++ (both int)?`, `C++ 里 <code>${a} / ${b}</code>（都是 int）等于多少？`], a: [String(Math.trunc(a / b))], e: ['Integer division drops the decimal part.', '整数除法丢掉小数部分。'] }; } },
+ { g: 'concept', t: 'fill', q: ['If a value rises from 4 to 10 in 3 seconds, what is the average rate per second?', '若数值在 3 秒内从 4 升到 10，每秒平均变化率是多少？'], a: ['2'], e: ['(10 − 4) / 3 = 2.', '(10 − 4) / 3 = 2。'] },
+ { g: 'concept', t: 'rubric', q: ['Explain in 1–2 sentences why a flat line has slope 0.', '用一两句话解释为什么水平直线的斜率为 0。'],
+   model: ['As x changes, y stays constant (Δy = 0), so Δy / Δx = 0.', '当 x 变化时 y 保持不变（Δy = 0），因此 Δy / Δx = 0。'],
+   rubric: [['States that Δy = 0 when x changes', '说明 x 变化时 Δy = 0'], ['Concludes Δy / Δx = 0', '得出 Δy / Δx = 0']] },
+ { g: 'gen', t: 'gen', make: () => { const a = rint(2, 9), b = rint(1, 8), dx = rint(2, 5);
+   return { t: 'fill', q: [`A quantity increases linearly by ${a * dx} over ${dx} units starting from ${b}. What is its rate of change?`, `某量从 ${b} 开始在 ${dx} 个单位内线性增加 ${a * dx}，它的变化率是多少？`], a: [String(a)], e: [`${a * dx} / ${dx} = ${a}.`, `${a * dx} / ${dx} = ${a}。`] }; } },
  { g: 'final', t: 'mcq', q: ['A NEW question on the same idea (different scenario / numbers).', '同一知识点的新题（换场景/换数字）。'], o: [['Right', '对'], ['Wrong', '错']], a: 0 }
 ]);

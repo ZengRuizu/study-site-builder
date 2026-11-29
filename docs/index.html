@@ -284,6 +284,16 @@ html.lang-both .fc-face span.zh{display:block;margin-left:0;font-size:.85em}
 pre.code input.cz{font-family:var(--mono);font-size:13.5px;background:#34323c;color:#fff;border:0;border-bottom:2px dashed #f5b041;border-radius:3px;padding:0 3px;margin:0 1px;text-align:center}
 pre.code input.cz.ok{border:2px solid #6aa6ff;background:#1b3360}
 pre.code input.cz.no{border:2px dashed #ff7b54;background:#5a1f12;text-decoration:line-through;text-decoration-color:#ff7b54}
+input.cz.txt{font:inherit;font-size:14.5px;background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-bottom:2px dashed var(--amber);border-radius:5px;padding:1px 5px;margin:0 2px;text-align:center;max-width:100%}
+input.cz.txt.ok{border:2px solid var(--ok);background:var(--ok-soft);color:var(--ok);font-weight:600}
+input.cz.txt.no{border:2px dashed var(--bad);background:var(--bad-soft);color:var(--bad);text-decoration:line-through}
+textarea.ans-ta{width:100%;min-height:84px;resize:vertical;font:inherit;font-size:14.5px;border:1px solid var(--line);background:var(--panel2);color:var(--ink);border-radius:8px;padding:8px 10px}
+.rb-box{margin-top:8px;padding:10px 12px;border-radius:9px;background:var(--panel2);border:1px solid var(--line)}
+.rb-list{margin:8px 0;padding:0;list-style:none}
+.rb-list li{display:flex;gap:8px;align-items:flex-start;margin:4px 0;font-size:14.5px}
+.tc-body{font-size:15.5px;line-height:1.85;margin:8px 0}
+math{font-size:1.05em}
+math[display="block"]{display:block;margin:10px auto;overflow-x:auto;max-width:100%}
 </style>
 </head>
 <body>
@@ -297,7 +307,7 @@ Open the same file in a real browser: on a computer, double-click it (Chrome / E
   <button class="menu-btn" onclick="document.body.classList.toggle('menu')">☰</button>
   <div class="brand"><b>Sorting</b> <span class="mr">demo course</span></div>
   <div class="sp"></div>
-  <button class="glbtn" id="glbtn" title="Underlined English words: tap for Chinese / 英文单词点一下看中文">📖<span class="glt"> <span class="en">Word help</span><span class="zh">查词</span></span></button>
+  <button class="glbtn" id="glbtn" title="Underlined English words: tap for Chinese" data-title-en="Underlined English words: tap for Chinese" data-title-zh="带虚线的英文词：点一下看中文">📖<span class="glt"> <span class="en">Word help</span><span class="zh">查词</span></span></button>
   <div class="seg" id="langseg">
     <button data-l="en">EN</button><button data-l="zh">中文</button><button data-l="both">双语</button>
   </div>
@@ -316,15 +326,31 @@ Open the same file in a real browser: on a computer, double-click it (Chrome / E
 /* =====================================================================
    CORE ENGINE
    ===================================================================== */
-const SITE = { chapters: [], banks: {}, widgets: {}, course: {}, GLOSS: {}, RVX: {} };
+const SITE = { chapters: [], banks: {}, widgets: {}, course: {}, GLOSS: {}, RVX: {}, wKinds: { cz: 'code cloze', jd: 'judge drill', tc: 'text cloze' }, _langHooks: [] };
 const DSA = SITE;   // alias: older course files use DSA.*
 
 /* ---- storage (wrapped: storage may be unavailable). Keys are namespaced per course id, because
    every file:// page in a browser shares one localStorage. ---- */
 const lsKey = k => (SITE.course.id || 'site') + ':' + k;
+let _lsWarned = false;
+function _lsShowWarn() {
+  if (_lsWarned || typeof document === 'undefined') return;
+  const show = () => {
+    if (_lsWarned || !document.body) return;
+    _lsWarned = true;
+    const b = document.createElement('div');
+    b.className = 'warn';
+    b.style.cssText = 'position:fixed;bottom:14px;right:14px;z-index:99;max-width:340px;box-shadow:0 4px 18px rgba(0,0,0,.2)';
+    b.innerHTML = `${T('Browser storage is full or blocked — new progress cannot be saved. Export a backup on Save & load.', '浏览器存储已满或被禁用——新进度无法保存，请到“存档与读档”备份。')} <button class="btn sm" style="margin-left:6px">✕</button>`;
+    b.querySelector('button').onclick = () => b.remove();
+    document.body.appendChild(b);
+  };
+  if (document.body) show();
+  else document.addEventListener('DOMContentLoaded', show, { once: true });
+}
 const LS = {
   get(k, d) { try { const v = localStorage.getItem(lsKey(k)); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
-  set(k, v) { try { localStorage.setItem(lsKey(k), JSON.stringify(v)); } catch (e) {} }
+  set(k, v) { try { localStorage.setItem(lsKey(k), JSON.stringify(v)); return true; } catch (e) { _lsShowWarn(); return false; } }
 };
 
 /* ---- tiny helpers ---- */
@@ -335,8 +361,14 @@ function attr(s) { return esc(s).replace(/"/g, '&quot;'); }
 /** inline bilingual text */
 /* Long text (over ~40 characters, or containing block markup) gets class "blk": in 双语 mode the Chinese then starts on its own line
    instead of running on after the English sentence. Short labels stay inline. */
-function T(en, zh) { const s = String(en), b = s.replace(/<[^>]+>/g, '').replace(/&[#a-z0-9]+;/gi, 'x').length > 40 || /<(br|p|ul|ol|div|table)\b/i.test(s) ? ' blk' : '';
+function T(en, zh) {
+  const s = String(en), z = zh == null ? '' : String(zh);
+  const strip = x => x.replace(/<[^>]+>/g, '').replace(/&[#a-z0-9]+;/gi, 'x');
+  const b = strip(s).length > 40 || strip(z).length > 22 || /<(br|p|ul|ol|div|table)\b/i.test(s + z) ? ' blk' : '';
   return `<span class="en${b}">${en}</span><span class="zh${b}">${zh == null ? en : zh}</span>`; }
+function allowedLangs() { const L = SITE.course.langs; return Array.isArray(L) && L.length ? L : ['en', 'zh', 'both']; }
+function curLang() { const L = allowedLangs(), d = L.includes(SITE.course.lang) ? SITE.course.lang : L[0], v = LS.get('lang', d); return L.includes(v) ? v : d; }
+function TL(en, zh) { const l = curLang(); return l === 'en' ? en : l === 'zh' ? (zh == null ? en : zh) : (zh == null || zh === en ? en : en + ' / ' + zh); }
 /** paragraph bilingual */
 function P(en, zh) { return `<p class="en">${en}</p><p class="zh">${zh}</p>`; }
 /** list of bilingual items */
@@ -358,11 +390,26 @@ function shuffle(a) { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { co
 function rint(a, b) { return a + Math.floor(Math.random() * (b - a + 1)); }
 function distinctInts(n, lo, hi) { const s = new Set(); while (s.size < n) s.add(rint(lo, hi)); return shuffle([...s]); }
 
-/* ---- C++ highlighter ---- */
-const KW = new Set(('int double float char bool void long short unsigned const class struct public private protected return if else for while do new delete true false ' +
-  'using namespace typedef enum this friend static sizeof break continue switch case default string fstream ifstream ofstream reinterpret_cast std cout cin endl ios').split(' '));
-function hlLine(s) {
-  const re = /(\/\/.*$|\/\*.*?\*\/)|("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')|(#\w+)|\b(\d+\.?\d*L?)\b|([A-Za-z_]\w*)/g;
+/* ---- code highlighter (per course via SITE.course.codeLang: cpp | python | js | java | sql | plain).
+   Not set = 'cpp', so older C++ courses keep their highlighting; the template sets 'plain'. ---- */
+const CODE_KW = {
+  cpp: new Set(('int double float char bool void long short unsigned const class struct public private protected return if else for while do new delete true false ' +
+    'using namespace typedef enum this friend static sizeof break continue switch case default string fstream ifstream ofstream reinterpret_cast std cout cin endl ios').split(' ')),
+  python: new Set('def class return if elif else for while break continue pass in is not and or True False None import from as with try except finally raise yield lambda async await self print range len'.split(' ')),
+  js: new Set('const let var function return if else for while do break continue switch case default class extends new this true false null undefined import export from async await try catch throw typeof instanceof'.split(' ')),
+  java: new Set('public private protected class interface extends implements static final void int double float char boolean String return if else for while do break continue switch case default new this super true false null import package try catch throw throws'.split(' ')),
+  sql: new Set('SELECT FROM WHERE INSERT INTO UPDATE DELETE CREATE TABLE ALTER DROP JOIN INNER LEFT RIGHT ON GROUP BY ORDER HAVING LIMIT AS AND OR NOT IN IS NULL DISTINCT COUNT SUM AVG MIN MAX VALUES SET'.split(' ')),
+  plain: new Set()
+};
+function hlLine(s, lang) {
+  const mode = lang || SITE.course.codeLang || 'cpp';
+  if (mode === 'plain') return esc(s);
+  const kw = CODE_KW[mode] || CODE_KW.plain;
+  const re = mode === 'python'
+    ? /(#.*$)|("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')|(@\w+)|\b(\d+\.?\d*)\b|([A-Za-z_]\w*)/g
+    : mode === 'sql'
+      ? /(--.*$)|('(?:[^'\\]|\\.)*')|((?!))|\b(\d+\.?\d*)\b|([A-Za-z_]\w*)/g
+      : /(\/\/.*$|\/\*.*?\*\/)|("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')|(#\w+)|\b(\d+\.?\d*L?)\b|([A-Za-z_]\w*)/g;
   let out = '', last = 0, m;
   while ((m = re.exec(s))) {
     out += esc(s.slice(last, m.index));
@@ -370,7 +417,10 @@ function hlLine(s) {
     else if (m[2]) out += `<span class="c-str">${esc(m[2])}</span>`;
     else if (m[3]) out += `<span class="c-pre">${esc(m[3])}</span>`;
     else if (m[4]) out += `<span class="c-num">${m[4]}</span>`;
-    else if (m[5]) out += KW.has(m[5]) ? `<span class="c-kw">${m[5]}</span>` : (/^\s*\(/.test(s.slice(re.lastIndex)) ? `<span class="c-fn">${m[5]}</span>` : esc(m[5]));
+    else if (m[5]) {
+      const hit = mode === 'sql' ? kw.has(m[5].toUpperCase()) : kw.has(m[5]);
+      out += hit ? `<span class="c-kw">${m[5]}</span>` : (/^\s*\(/.test(s.slice(re.lastIndex)) ? `<span class="c-fn">${m[5]}</span>` : esc(m[5]));
+    }
     last = re.lastIndex;
   }
   return out + esc(s.slice(last));
@@ -380,26 +430,31 @@ function dedent(raw) {
   const ind = Math.min(...lines.filter(l => l.trim()).map(l => l.match(/^ */)[0].length));
   return lines.map(l => l.slice(ind));
 }
-function codeHTML(raw, cls) {
+function codeHTML(raw, cls, lang) {
   const lines = dedent(raw);
-  return `<pre class="code ${cls || ''}"><code>` + lines.map((l, i) => `<span class="l" data-n="${i + 1}">${hlLine(l) || ' '}</span>`).join('') + `</code></pre>`;
+  return `<pre class="code ${cls || ''}"><code>` + lines.map((l, i) => `<span class="l" data-n="${i + 1}">${hlLine(l, lang) || ' '}</span>`).join('') + `</code></pre>`;
 }
 /** tagged template for code: C`...` keeps backslashes raw */
 function C(s, ...v) { return codeHTML(String.raw(s, ...v)); }
 function highlightLines(pre, lines) { $$('.l', pre).forEach((el, i) => el.classList.toggle('hl', lines.includes(i + 1))); }
 
 /* ---- language ---- */
+SITE.onLang = fn => { SITE._langHooks.push(fn); };
 function setLang(l) {
+  const L = allowedLangs(); if (!L.includes(l)) l = L[0];
   const h = document.documentElement; h.classList.remove('lang-en', 'lang-zh', 'lang-both'); h.classList.add('lang-' + l);
   $$('#langseg button').forEach(b => b.classList.toggle('on', b.dataset.l === l));
   LS.set('lang', l);
+  $$('[data-tl-en]').forEach(el => { el.textContent = TL(el.dataset.tlEn, el.dataset.tlZh); });
+  $$('[data-title-en]').forEach(el => { el.title = TL(el.dataset.titleEn, el.dataset.titleZh); });
+  SITE._langHooks = SITE._langHooks.filter(fn => fn(l) !== false);
 }
 
 /* ---- registration ---- */
 SITE.chapter = function (ch) { SITE.chapters.push(ch); };
 SITE.bank = function (ch, list) {
   const arr = (SITE.banks[ch] = SITE.banks[ch] || []);
-  list.forEach(q => { q.ch = ch; q.id = q.id || ch + '-' + (arr.length + 1); arr.push(q); });
+  list.forEach(q => { q.ch = ch; q._autoId = !q.id; q.id = q.id || ch + '-' + (arr.length + 1); arr.push(q); });
 };
 SITE.allQs = () => Object.values(SITE.banks).flat();
 SITE.findQ = id => SITE.allQs().find(q => q.id === id);
@@ -434,7 +489,9 @@ function optPlain(o) { return plain(Array.isArray(o) ? o[0] : o); }
 function ansText(q) { const L = 'ABCDEFGH';
   if (q.t === 'mcq') return L[q.a] + '. ' + optPlain(q.o[q.a]);
   if (q.t === 'multi') return q.a.map(i => L[i] + '. ' + optPlain(q.o[i])).join(' + ');
-  if (q.t === 'fill') return String(q.a[0]); return ''; }
+  if (q.t === 'fill') return String(q.a[0]);
+  if (q.t === 'rubric') return plain(Array.isArray(q.model) ? q.model[0] : (q.model || (q.rubric || []).map(x => Array.isArray(x) ? x[0] : x).join('; ')));
+  return ''; }
 function qMastered(r) { return !!r && (r.h ? /11$/.test(r.h) : (r.w === 0 && r.c >= 2)); }
 function qState(id) { const r = stats()[id]; return !r || !(r.c + r.w) ? 'new' : qMastered(r) ? 'mastered' : 'review'; }
 function agoText(t) { if (!t) return ''; const m = Math.round((Date.now() - t) / 60000); return m < 60 ? T(m + ' min ago', m + ' 分钟前') : m < 1440 ? T(Math.round(m / 60) + ' h ago', Math.round(m / 60) + ' 小时前') : T(Math.round(m / 1440) + ' d ago', Math.round(m / 1440) + ' 天前'); }
@@ -454,18 +511,22 @@ function renderQuestion(q, no, opts = {}) {
   const el = document.createElement('div'); el.className = 'q';
   const draw = () => {
     el.className = 'q';
-    const DK = `<button class="btn sm dk" title="Count it as wrong and show the answer">🤷 ${T('Don’t know', '不会')}</button>`;
+    const DK = `<button class="btn sm dk" title="${attr(TL('Count it as wrong and show the answer', '记为错题并显示答案'))}" data-title-en="Count it as wrong and show the answer" data-title-zh="记为错题并显示答案">🤷 ${T('Don’t know', '不会')}</button>`;
     const tag = cur.gen ? `<span class="pill">${T('Random drill', '随机生成')}</span>` : '';
-    let h = `<div class="qh"><span class="no">Q${no}</span>${tag}${opts.showCh ? `<span class="pill">${q.ch.toUpperCase()}</span>` : ''}<span style="flex:1"></span>${q.id ? histHTML(q.id) : ''}<button class="xl" title="translate this question / 翻译本题"><span class="en">中文</span><span class="zh">EN</span></button></div>`;
+    let h = `<div class="qh"><span class="no">Q${no}</span>${tag}${opts.showCh ? `<span class="pill">${q.ch.toUpperCase()}</span>` : ''}<span style="flex:1"></span>${q.id ? histHTML(q.id) : ''}<button class="xl" title="${attr(TL('Translate this question', '翻译本题'))}" data-title-en="Translate this question" data-title-zh="翻译本题"><span class="en">中文</span><span class="zh">EN</span></button></div>`;
     h += `<div class="qtext">${T(cur.q[0], cur.q[1])}</div>`;
-    if (cur.code) h += codeHTML(cur.code);
+    if (cur.code) h += codeHTML(cur.code, '', cur.codeLang);
     if (cur.html) h += cur.html;
     if (cur.t === 'mcq' || cur.t === 'multi') {
       h += `<div class="opts">` + cur.o.map((o, i) => `<button class="opt" data-i="${i}"><span class="k">${'ABCDEFGH'[i]}</span><span>${optHTML(o)}</span></button>`).join('') + `</div>`;
       if (cur.t === 'multi') h += `<div class="row"><span style="font-size:13px;color:var(--muted)">${T('Select all that apply', '多选：选出全部正确项')}</span><button class="btn sm pri chk">${T('Check', '提交')}</button>${DK}</div>`;
       else h += `<div class="row">${DK}</div>`;
     } else if (cur.t === 'fill') {
-      h += `<div class="row"><input class="in mono ans" style="flex:1;min-width:220px" placeholder="${cur.ph || 'answer'}"><button class="btn pri chk">${T('Check', '提交')}</button>${DK}</div>`;
+      h += `<div class="row"><input class="in mono ans" style="flex:1;min-width:180px" placeholder="${cur.ph || 'answer'}"><button class="btn pri chk">${T('Check', '提交')}</button>${DK}</div>`;
+    } else if (cur.t === 'rubric') {
+      const savedTxt = !opts.deferred && q.id ? (LS.get('wtext', {})[q.id] || '') : '';
+      h += `<textarea class="ans-ta" placeholder="${attr(TL('Write your answer / steps here…', '在这里写出你的回答或推导步骤……'))}">${esc(savedTxt)}</textarea>
+        <div class="row"><button class="btn pri chk">${T('Compare with model answer', '核对参考答案')}</button>${DK}</div>`;
     }
     h += `<div class="res"></div>`;
     if (cur.gen && !opts.deferred) h += `<div class="row"><button class="btn sm regen">🎲 ${T('New question', '换一题')}</button></div>`;
@@ -479,11 +540,32 @@ function renderQuestion(q, no, opts = {}) {
       if (opts.deferred) { el._reveal = reveal; res.innerHTML = `<div class="fb" style="color:var(--blue)">${shown ? '🤷 ' + T('Marked as don’t know', '已标记为不会') : T('Answer recorded', '已作答')}</div>`; }
       else reveal();
     };
+    const showRubricPanel = (allowGrade, txt) => {
+      let rh = `<div class="rb-box">`;
+      if (cur.model) rh += `<div><b>${T('Model answer', '参考答案')}</b></div><div style="margin:4px 0">${Array.isArray(cur.model) ? T(cur.model[0], cur.model[1]) : cur.model}</div>`;
+      if (cur.rubric && cur.rubric.length) {
+        rh += `<div style="margin-top:6px"><b>${T('Key points (check what you hit)', '评分要点（勾选你写到的）')}</b></div><ul class="rb-list">` +
+          cur.rubric.map(pt => `<li><label><input type="checkbox" class="rb-pt"> ${Array.isArray(pt) ? T(pt[0], pt[1]) : pt}</label></li>`).join('') + `</ul>`;
+      }
+      if (allowGrade) {
+        rh += `<div class="row"><button class="btn sm pri rb-ok">✓ ${T('Got all key points', '要点基本答全')}</button><button class="btn sm rb-no">✗ ${T('Missed points (review)', '有遗漏（进错题本）')}</button></div>`;
+      }
+      rh += `</div>`;
+      res.innerHTML = rh;
+      if (allowGrade) {
+        $('.rb-ok', res).onclick = () => { if (el.dataset.done) return; el.dataset.done = 1; finish(true, false, null, txt || '(self-checked: ok)'); };
+        $('.rb-no', res).onclick = () => { if (el.dataset.done) return; el.dataset.done = 1; finish(false, false, null, txt || '(self-checked: missed)'); };
+      }
+    };
     const finishShow = (ok, shown) => {
       el.classList.add(ok ? 'right' : 'wrong');
       let fb = shown ? `<div class="fb no">🤷 ${T('Marked “don’t know” — saved to the mistake bank. Here is the answer:', '已标记“不会”——已放进错题本。答案如下：')}</div>` : `<div class="fb ${ok ? 'ok' : 'no'}">${ok ? T('✓ Correct', '✓ 正确') : T('✗ Not quite', '✗ 错了')}</div>`;
       if (cur.t === 'fill') fb += `<div style="margin-top:4px">${T('Answer', '答案')}: <code style="font-family:var(--mono)">${esc(cur.a[0])}</code></div>`;
-      if (cur.e) fb += `<div class="exp">${T(cur.e[0], cur.e[1])}${cur.ecode ? codeHTML(cur.ecode) : ''}</div>`;
+      if (cur.t === 'rubric') {
+        if (cur.model) fb += `<div class="rb-box"><b>${T('Model answer', '参考答案')}</b><div style="margin-top:4px">${Array.isArray(cur.model) ? T(cur.model[0], cur.model[1]) : cur.model}</div></div>`;
+        if (cur.rubric && cur.rubric.length) fb += `<div class="rb-box"><b>${T('Key points', '评分要点')}</b>${L(cur.rubric)}</div>`;
+      }
+      if (cur.e) fb += `<div class="exp">${T(cur.e[0], cur.e[1])}${cur.ecode ? codeHTML(cur.ecode, '', cur.codeLang) : ''}</div>`;
       res.innerHTML = fb;
     };
     if (cur.t === 'mcq') {
@@ -510,6 +592,15 @@ function renderQuestion(q, no, opts = {}) {
         finish(ok, false, null, inp.value.trim());
       };
       $('.chk', el).onclick = check; inp.onkeydown = e => { if (e.key === 'Enter') check(); };
+    } else if (cur.t === 'rubric') {
+      const ta = $('.ans-ta', el);
+      $('.chk', el).onclick = () => {
+        if (el.dataset.done) return;
+        const txt = ta.value.trim();
+        if (q.id && txt) { const wt = LS.get('wtext', {}); wt[q.id] = txt; LS.set('wtext', wt); }
+        if (opts.deferred) { el.dataset.done = 1; finish(false, false, null, txt || '(written)'); return; }
+        showRubricPanel(true, txt);
+      };
     }
     $('.dk', el).onclick = () => {
       if (el.dataset.done) return; el.dataset.done = 1;
@@ -547,14 +638,24 @@ function renderQuizList(container, list, opts = {}) {
 const SAVE_FMT = 1;        // format of the stored data. Bump ONLY when the structure changes, and add SAVE_MIGRATE[old]
 const SAVE_MIGRATE = {};   // { n: data => data } turns format n into n+1 (data = { key: value } without the course prefix)
 const SAVE_KEEP = ['lang', 'gloss', 'budget'];   // device preferences: an import never overwrites them
+const isDeviceKey = k => SAVE_KEEP.includes(k) || k.startsWith('tm:');
 const savePrefix = () => (SITE.course.id || 'site') + ':';
 function saveRead() { const p = savePrefix(), out = {}; try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith(p)) { const n = k.slice(p.length); if (n === '_undo' || n === '_meta') continue; try { out[n] = JSON.parse(localStorage.getItem(k)); } catch (e) {} } } } catch (e) {} return out; }
 function saveWriteAll(data) { const p = savePrefix(), old = []; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith(p) && k !== p + '_undo' && k !== p + '_meta') old.push(k); }
   old.forEach(k => localStorage.removeItem(k)); Object.entries(data).forEach(([k, v]) => localStorage.setItem(p + k, JSON.stringify(v))); }
 function saveBoot() {   // runs once at start: stamp the stored data with its format, upgrade older formats
   const m = LS.get('_meta', null);
-  if (m && m.fmt > SAVE_FMT) { SITE.saveNewer = m; return; }     // written by a newer page: do not touch it
-  if (m && m.fmt < SAVE_FMT) { let d = saveRead(); for (let f = m.fmt; f < SAVE_FMT; f++) d = SAVE_MIGRATE[f](d); try { saveWriteAll(d); } catch (e) {} }
+  if (m) {
+    if (!Number.isInteger(m.fmt) || m.fmt < 1) return;
+    if (m.fmt > SAVE_FMT) { SITE.saveNewer = m; return; }     // written by a newer page: do not touch it
+    if (m.fmt < SAVE_FMT) {
+      let d = saveRead();
+      try {
+        for (let f = m.fmt; f < SAVE_FMT; f++) { if (typeof SAVE_MIGRATE[f] !== 'function') return; d = SAVE_MIGRATE[f](d); }
+        saveWriteAll(d);
+      } catch (e) { return; }
+    }
+  }
   LS.set('_meta', { fmt: SAVE_FMT, site: SITE.version || '', t: Date.now() });   // no _meta yet = format 1 (the original structure)
 }
 function saveBrowser() { const u = navigator.userAgent;
@@ -589,32 +690,68 @@ async function saveParse(text) {
   const ck = (head.match(/check ([0-9a-f]{8})/) || [])[1];
   if (!ck || !line || saveHash(line) !== ck) throw new Error('damaged');
   let P; try { const raw = saveUnB64(line.slice(1)); P = JSON.parse(new TextDecoder().decode(line[0] === 'z' ? await saveGz(raw, true) : raw)); } catch (e) { throw new Error('damaged'); }
-  if (!P || typeof P.data !== 'object') throw new Error('damaged');
+  if (!P || typeof P.data !== 'object' || P.data === null || Array.isArray(P.data)) throw new Error('damaged');
+  if (!Number.isInteger(P.fmt) || P.fmt < 1) throw new Error('damaged');
   if (P.fmt > SAVE_FMT) throw new Error('newer');
   if (P.id !== (SITE.course.id || 'site')) { const e = new Error('other'); e.P = P; throw e; }
-  for (let f = P.fmt; f < SAVE_FMT; f++) P.data = SAVE_MIGRATE[f](P.data);
+  try {
+    for (let f = P.fmt; f < SAVE_FMT; f++) { if (typeof SAVE_MIGRATE[f] !== 'function') throw new Error('damaged'); P.data = SAVE_MIGRATE[f](P.data); }
+  } catch (e) { throw new Error('damaged'); }
   P.head = head; return P;
 }
 /* merge = keep the newest record of every question / widget, union of lists, longer text; device preferences stay */
 function saveMerge(cur, imp) {
   const out = Object.assign({}, cur), obj = x => x && typeof x === 'object' && !Array.isArray(x);
   const newer = (a, b) => (b && (b.t || 0) > ((a && a.t) || 0)) || (!a && b) ? b : a;
-  Object.entries(imp).forEach(([k, v]) => {
+  const longer = (a, b) => (typeof a === 'string' && typeof b === 'string') ? (b.length > a.length ? b : a) : (a === undefined ? b : a);
+  Object.entries(imp || {}).forEach(([k, v]) => {
+    if (isDeviceKey(k)) return;
     const c = cur[k];
     if (c === undefined) { out[k] = v; return; }
-    if (SAVE_KEEP.includes(k) || k.startsWith('tm:')) return;
     if (k === 'stats' || k === 'wrec' || k === 'vocab') { const o = Object.assign({}, c); Object.entries(v || {}).forEach(([id, r]) => { o[id] = newer(c[id], r); }); out[k] = o; return; }
-    if (k === 'wrong') { out[k] = [...new Set([...(c || []), ...(v || [])])]; return; }
+    if (k === 'wrong') {
+      const cs = cur.stats || {}, is = (imp && imp.stats) || {}, ms = out.stats || {};
+      const curSet = new Set(c || []), impSet = new Set(v || []), res = new Set();
+      curSet.forEach(id => {
+        const it = (is[id] && is[id].t) || 0, ct = (cs[id] && cs[id].t) || 0;
+        if (!impSet.has(id) && it > ct && qMastered(ms[id])) return;
+        res.add(id);
+      });
+      impSet.forEach(id => {
+        if (curSet.has(id)) { res.add(id); return; }
+        const it = (is[id] && is[id].t) || 0, ct = (cs[id] && cs[id].t) || 0;
+        const curLastOk = !!((cs[id] && cs[id].h) || '').endsWith('1');
+        if (ct > it && curLastOk) return;
+        res.add(id);
+      });
+      out[k] = [...res]; return;
+    }
     if (k === 'mockbest') { out[k] = Math.max(+c || 0, +v || 0); return; }
-    const longer = (a, b) => (typeof a === 'string' && typeof b === 'string') ? (b.length > a.length ? b : a) : (a === undefined ? b : a);
-    if (obj(c) && obj(v)) { const o = Object.assign({}, c); Object.entries(v).forEach(([id, x]) => { o[id] = obj(o[id]) && obj(x) ? Object.assign({}, x, o[id], ...Object.keys(x).filter(f => typeof x[f] === 'string' && typeof o[id][f] === 'string' && x[f].length > o[id][f].length).map(f => ({ [f]: x[f] }))) : (o[id] && o[id].t !== undefined ? newer(o[id], x) : longer(o[id], x)); }); out[k] = o; return; }
+    if (obj(c) && obj(v)) {
+      const o = Object.assign({}, c);
+      Object.entries(v).forEach(([id, x]) => {
+        if (o[id] === undefined) o[id] = x;
+        else if (obj(o[id]) && obj(x)) {
+          if ('t' in o[id] || 't' in x) o[id] = newer(o[id], x);
+          else o[id] = Object.assign({}, x, o[id], ...Object.keys(x).filter(f => typeof x[f] === 'string' && typeof o[id][f] === 'string' && x[f].length > o[id][f].length).map(f => ({ [f]: x[f] })));
+        } else if (Array.isArray(o[id]) && Array.isArray(x)) o[id] = [...new Set([...o[id], ...x])];
+        else o[id] = longer(o[id], x);
+      });
+      out[k] = o; return;
+    }
     if (Array.isArray(c) && Array.isArray(v)) { out[k] = [...new Set([...c, ...v])]; return; }
+    out[k] = longer(c, v);
   });
   return out;
 }
 function saveApply(P, mode) {
   const cur = saveRead(), p = savePrefix();
-  const next = mode === 'replace' ? Object.assign({}, P.data, ...SAVE_KEEP.filter(k => cur[k] !== undefined).map(k => ({ [k]: cur[k] }))) : saveMerge(cur, P.data);
+  let next;
+  if (mode === 'replace') {
+    next = {};
+    Object.entries(P.data || {}).forEach(([k, v]) => { if (!isDeviceKey(k)) next[k] = v; });
+    Object.entries(cur).forEach(([k, v]) => { if (isDeviceKey(k)) next[k] = v; });
+  } else next = saveMerge(cur, P.data);
   try { localStorage.setItem(p + '_undo', JSON.stringify({ t: Date.now(), data: cur })); } catch (e) { throw new Error('full'); }
   try { saveWriteAll(next); } catch (e) { try { saveWriteAll(cur); } catch (e2) {} throw new Error('full'); }   // all or nothing
   LS.set('_meta', { fmt: SAVE_FMT, site: SITE.version || '', t: Date.now() });
@@ -628,7 +765,7 @@ function renderSave(page) {
   const sum = saveSum(saveRead()), undo = LS.get('_undo', null);
   page.innerHTML = `<h1>💾 ${T('Save & load progress', '存档与读档')}</h1>
   ${SITE.saveNewer ? BOX('warn', `This browser’s progress was written by a newer version (v${esc(SITE.saveNewer.site || '?')}). Open the newest file — this older one may not read everything.`, `这个浏览器里的进度是更新的版本（v${esc(SITE.saveNewer.site || '?')}）写入的。请打开最新的文件——这个旧文件可能读不全。`) : ''}
-  ${P('Your progress lives in this browser, not in the file. Opening a newer version of this page <b>in the same browser</b> keeps it automatically — nothing to do. Use this page only to move progress to <b>another browser or device</b>, or to keep a backup.', '进度存在浏览器里，不在文件里。<b>在同一个浏览器</b>打开新版本的网页会自动继承——什么都不用做。只有要把进度搬到<b>别的浏览器或设备</b>、或想留个备份时才用这一页。')}
+  ${P('Your progress lives in this browser, not in the file. In Chromium browsers (Chrome, Edge, Brave, Opera), opening a newer version of this page <b>in the same browser</b> keeps it automatically. Firefox or some local viewers may isolate each file, and another browser or device never shares storage — use this page to move or back up progress.', '进度存在浏览器里，不在文件里。在 Chromium 内核浏览器（Chrome、Edge、Brave、Opera）中，<b>同一个浏览器</b>打开新版本会自动继承；Firefox 或部分本地查看器可能按文件隔离存储，换浏览器或设备也不会共享——请用这一页迁移或备份。')}
   <div class="card"><b>① ${T('Export from this browser', '从这个浏览器导出')}</b>
     <table class="t" style="margin:8px 0"><tr><th></th><th>${T('This browser', '这个浏览器')}</th></tr>${saveSumRows(sum)}</table>
     <div class="row"><button class="btn pri" id="svcopy">📋 ${T('Copy save code', '复制存档码')}</button><button class="btn" id="svfile">⬇️ ${T('Download save file', '下载存档文件')}</button><span id="svmsg" style="font-size:14px"></span></div>
@@ -643,7 +780,7 @@ function renderSave(page) {
   $('details', page).ontoggle = async () => { $('#svtext', page).value = (await get()).code; };
   $('#svcopy', page).onclick = async () => { const e = await get(); try { await navigator.clipboard.writeText(e.code); msg.innerHTML = `<span class="tag-ok">✓ ${T('Copied. Paste it on page ② of the other browser or device.', '已复制。到另一个浏览器或设备的 ② 里粘贴。')}</span>`; }
     catch (x) { const d = $('details', page); d.open = true; const t = $('#svtext', page); t.value = e.code; t.focus(); t.select(); msg.innerHTML = `<span class="tag-no">${T('Automatic copy was blocked — the code is selected below, press Ctrl+C.', '浏览器拦截了自动复制——存档码已在下面全选，按 Ctrl+C。')}</span>`; } };
-  $('#svfile', page).onclick = async () => { const e = await get(), a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([e.code], { type: 'text/plain' })); a.download = e.file; document.body.appendChild(a); a.click(); a.remove();
+  $('#svfile', page).onclick = async () => { const e = await get(), url = URL.createObjectURL(new Blob([e.code], { type: 'text/plain' })), a = document.createElement('a'); a.href = url; a.download = e.file; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
     msg.innerHTML = `<span class="tag-ok">✓ ${esc(e.file)}</span>`; };
   $('#svpick', page).onchange = async ev => { const f = ev.target.files[0]; if (f) { $('#svin', page).value = await f.text(); $('#svread', page).click(); } };
   const prev = $('#svprev', page);
@@ -807,8 +944,8 @@ Answer in ${langName}. Be direct and concise. Do not repeat this data back.`);
   const W = LS.get('wrec', {}), wk = Object.keys(W).sort((a, b) => W[b].t - W[a].t);
   if (wk.length) {
     L.push('', '## Answer sheets & drills (latest first)', '| Item | Last | Best | Times | When |', '|---|---|---|---|---|');
-    const kind = { t1: 'answer sheet', cz: 'code cloze', jd: 'judge drill' };
-    wk.forEach(k => { const r = W[k], ty = k.split(':')[0], name = r.lb || ((DECK.cloze[k.slice(3)] || DECK.judge[k.slice(3)] || {}).t || [k.slice(3)])[0];
+    const kind = SITE.wKinds || {};
+    wk.forEach(k => { const r = W[k], ty = k.split(':')[0], name = r.lb || ((DECK.cloze[k.slice(3)] || DECK.judge[k.slice(3)] || DECK.textCloze[k.slice(3)] || {}).t || [k.slice(3)])[0];
       const best = r.bp != null ? r.bp : Math.min(100, Math.round((r.best || 0) / (r.of || 1) * 100));
       L.push(`| ${kind[ty] || ty}: ${plain(name)} | ${r.last}/${r.of} | ${best}% | ${r.n} | ${new Date(r.t).toLocaleString()} |`); });
   }
@@ -820,7 +957,7 @@ Answer in ${langName}. Be direct and concise. Do not repeat this data back.`);
     const text = gen ? (r.gq || `random ${q.g} drill`) : plain(q.q[0]);
     const code = gen ? r.gc : q.code;
     L.push(`- **[${chName(q.c || q.ch)} · ${q.ch}/${q.g}${gen ? ' · random' : ''}]** ${text.slice(0, 260)}`);
-    if (code) L.push('  ```cpp', ...code.trim().split('\n').slice(0, 12).map(x => '  ' + x), '  ```');
+    if (code) L.push('  ```' + (q.codeLang || C.codeLang || ''), ...code.trim().split('\n').slice(0, 12).map(x => '  ' + x), '  ```');
     if (!gen && (q.t === 'mcq' || q.t === 'multi')) L.push(`  - options: ${q.o.map((o, i) => 'ABCDEFGH'[i] + '. ' + optPlain(o)).join(' | ').slice(0, 400)}`);
     L.push(`  - correct: ${gen ? (r.ga || '?') : ansText(q)} · student last answered: ${r.g != null ? r.g : '(not recorded)'} · history: ${hist(r.h) || r.c + '✓ ' + r.w + '✗'} (${r.c}✓ ${r.w}✗)${wr.has(q.id) ? ' · in mistake bank' : ''}`);
   });
@@ -898,7 +1035,7 @@ function svBadge(x, y, en, zh, color) { return `<g font-size="11.5" font-weight=
 /* =====================================================================
    ===== PRACTICE FORMATS: bucketGame · flashcards · codeCloze (+ decks)
    ===================================================================== */
-const DECK = { bucket: {}, flash: {}, cloze: {}, judge: {} };
+const DECK = { bucket: {}, flash: {}, cloze: {}, textCloze: {}, judge: {} };
 
 /* ---------- bucket (sorting) game: click a card, then a box — or drag it ---------- */
 SITE.widgets.bucketGame = (el, id) => {
@@ -959,17 +1096,17 @@ SITE.widgets.flashcards = (el, id) => {
   reset();
 };
 
-/* ---------- code cloze: fill the blanks in real lecture code ---------- */
+/* ---------- code cloze: fill the blanks in code ---------- */
 SITE.widgets.codeCloze = (el, id) => {
-  const D = DECK.cloze[id];
+  const D = DECK.cloze[id], lang = D.lang || SITE.course.codeLang || 'cpp';
   const answers = [];
   const lines = dedent(D.code);
   const body = lines.map((ln, li) => {
     let h = '', last = 0; const re = /⟦(.*?)⟧/g; let m;
-    while ((m = re.exec(ln))) { h += hlLine(ln.slice(last, m.index)); const alts = m[1].split('¦'); const w = Math.max(...alts.map(a => a.length)) + 1; h += `<input class="cz" data-k="${answers.length}" style="width:${w + 1}ch" autocomplete="off" spellcheck="false">`; answers.push(alts); last = re.lastIndex; }
-    return `<span class="l" data-n="${li + 1}">${h + hlLine(ln.slice(last)) || ' '}</span>`;
+    while ((m = re.exec(ln))) { h += hlLine(ln.slice(last, m.index), lang); const alts = m[1].split('¦'); const w = Math.max(...alts.map(a => a.length)) + 1; h += `<input class="cz" data-k="${answers.length}" style="width:${w + 1}ch" autocomplete="off" spellcheck="false">`; answers.push(alts); last = re.lastIndex; }
+    return `<span class="l" data-n="${li + 1}">${h + hlLine(ln.slice(last), lang) || ' '}</span>`;
   }).join('');
-  el.innerHTML = `<div class="w"><div class="wt">✍️ ${T(D.t[0], D.t[1])}</div><div style="font-size:13.5px;color:var(--muted)">${T('Type into every highlighted blank (Tab jumps to the next one), then Check. This is how “complete the code” questions look.', '在每个高亮空格里填写（Tab 跳到下一个），然后点检查。考试的“补全代码”题就是这样。')}</div>
+  el.innerHTML = `<div class="w"><div class="wt">✍️ ${T(D.t[0], D.t[1])}</div><div style="font-size:13.5px;color:var(--muted)">${T('Type into every highlighted blank (Tab jumps to the next one), then Check.', '在每个高亮空格里填写（Tab 跳到下一个），然后点检查。')}</div>
   ${D.given ? `<div class="given">${D.given}</div>` : ''}<pre class="code"><code>${body}</code></pre><div class="row"><button class="btn pri ck">${T('Check', '检查')}</button><button class="btn sw">${T('Show answers', '看答案')}</button><button class="btn rs">${T('Clear', '清空')}</button><span class="sc" style="font-weight:700">${wRecHTML('cz:' + id)}</span></div>${D.note ? `<div class="note" style="font-size:14px">${T(D.note[0], D.note[1])}</div>` : ''}</div>`;
   const ins = $$('input.cz', el);
   const norm = s => s.replace(/\s+/g, '');
@@ -979,6 +1116,34 @@ SITE.widgets.codeCloze = (el, id) => {
   $('.sw', el).onclick = () => { ins.forEach(inp => { inp.value = answers[+inp.dataset.k][0]; inp.classList.remove('no'); inp.classList.add('ok'); }); $('.sc', el).textContent = ''; };
   $('.rs', el).onclick = () => { ins.forEach(inp => { inp.value = ''; inp.classList.remove('ok', 'no'); }); $('.sc', el).textContent = ''; };
   ins.forEach(inp => inp.onkeydown = e => { if (e.key === 'Enter') $('.ck', el).click(); });
+};
+
+/* ---------- text cloze: fill blanks in prose, definitions, formulas or legal/medical rules ---------- */
+SITE.widgets.textCloze = (el, id) => {
+  const D = DECK.textCloze[id];
+  const norm = s => D.caseSensitive ? String(s).trim().replace(/\s+/g, ' ') : normAns(s);
+  const render = () => {
+    const answers = [], lang = curLang(), raw = Array.isArray(D.text) ? (lang === 'zh' ? D.text[1] : D.text[0]) : D.text;
+    const body = String(raw).replace(/⟦(.*?)⟧/g, (_, inner) => {
+      const alts = inner.split('¦'), w = Math.max(4, ...alts.map(a => a.length)) + 1, k = answers.length;
+      answers.push(alts);
+      return `<input class="cz txt" data-k="${k}" style="width:${Math.min(28, w + 1)}ch" autocomplete="off" spellcheck="false">`;
+    });
+    const zhHint = Array.isArray(D.text) && lang === 'both' ? `<div style="font-size:14px;color:var(--muted);border-left:3px solid var(--line);padding-left:10px;margin:4px 0 8px">${String(D.text[1]).replace(/⟦(.*?)⟧/g, (_, x) => `<u>${esc(x.split('¦')[0])}</u>`)}</div>` : '';
+    el.innerHTML = `<div class="w"><div class="wt">✍️ ${T(D.t[0], D.t[1])}</div><div style="font-size:13.5px;color:var(--muted)">${T('Fill every blank (Tab jumps to the next one), then Check.', '填写每个空格（Tab 跳到下一个），然后点检查。')}</div>
+      ${D.given ? `<div class="given">${Array.isArray(D.given) ? T(D.given[0], D.given[1]) : D.given}</div>` : ''}<div class="tc-body">${body}</div>${zhHint}
+      <div class="row"><button class="btn pri ck">${T('Check', '检查')}</button><button class="btn sw">${T('Show answers', '看答案')}</button><button class="btn rs">${T('Clear', '清空')}</button><span class="sc" style="font-weight:700">${wRecHTML('tc:' + id)}</span></div>
+      ${D.note ? `<div class="note" style="font-size:14px">${T(D.note[0], D.note[1])}</div>` : ''}</div>`;
+    const ins = $$('input.cz.txt', el);
+    $('.ck', el).onclick = () => { let ok = 0; ins.forEach(inp => { const good = answers[+inp.dataset.k].some(a => norm(a) === norm(inp.value)); inp.classList.toggle('ok', good); inp.classList.toggle('no', !good); if (good) ok++; });
+      wRec('tc:' + id, ok, ins.length, D.t[0]);
+      $('.sc', el).innerHTML = (ok === ins.length ? `<span class="tag-ok">✓ ${ok}/${ins.length} ${T('— all correct!', '——全对！')}</span>` : `<span class="tag-no">${ok}/${ins.length}</span> ${T('— red blanks are wrong', '——红色的空填错了')}`) + ' ' + wRecHTML('tc:' + id); };
+    $('.sw', el).onclick = () => { ins.forEach(inp => { inp.value = answers[+inp.dataset.k][0]; inp.classList.remove('no'); inp.classList.add('ok'); }); $('.sc', el).textContent = ''; };
+    $('.rs', el).onclick = () => { ins.forEach(inp => { inp.value = ''; inp.classList.remove('ok', 'no'); }); $('.sc', el).textContent = ''; };
+    ins.forEach(inp => inp.onkeydown = e => { if (e.key === 'Enter') $('.ck', el).click(); });
+  };
+  render();
+  if (Array.isArray(D.text)) SITE.onLang(() => { if (!el.isConnected) return false; render(); });
 };
 
 
@@ -992,7 +1157,7 @@ SITE.widgets.judgeDrill = (el, id) => {
     let h = `<div class="w"><div class="wt">⚖️ ${T(D.t[0], D.t[1])}</div>${k === 0 ? `<div>${wRecHTML('jd:' + id)}</div>` : ''}${D.given ? `<div style="font-size:14px">${T(D.given[0], D.given[1])}</div>` : ''}`;
     if (k < order.length) {
       const it = D.items[order[k]];
-      h += `<div style="font-size:13px;color:var(--muted);margin-top:6px">${k + 1} / ${order.length}</div>${codeHTML(it[0])}
+      h += `<div style="font-size:13px;color:var(--muted);margin-top:6px">${k + 1} / ${order.length}</div>${codeHTML(it[0], '', D.lang)}
         <div class="row"><button class="btn" data-v="1">${T(lab[0][0], lab[0][1])}</button><button class="btn" data-v="0">${T(lab[1][0], lab[1][1])}</button></div>`;
     } else { if (!recd) { wRec('jd:' + id, score, order.length, D.t[0]); recd = true; } h += `<div class="${score === order.length ? 'tip' : 'exam'}" style="margin-top:8px"><b>${T('Score', '得分')}: ${score} / ${order.length}</b> <button class="btn sm ag">${T('Again (shuffled)', '再来一遍（打乱）')}</button> ${wRecHTML('jd:' + id)}</div>`; }
     h += `<div class="msg">${last}</div></div>`;
@@ -1014,12 +1179,12 @@ SITE.widgets.judgeDrill = (el, id) => {
 let GL_RE = null;
 function glRegex() {
   if (GL_RE) return GL_RE;
-  const ks = Object.keys(SITE.GLOSS || {});
-  GL_RE = ks.length ? new RegExp('\\b(' + ks.sort((a, b) => b.length - a.length).map(k => k.replace(/[.*+?^${}()|[\]\\-]/g, '\\$&')).join('|') + ')\\b', 'gi') : /(?!)/g;
+  const ks = Object.keys(SITE.GLOSS || {}).sort((a, b) => b.length - a.length).map(k => k.replace(/[.*+?^${}()|[\]\\-]/g, '\\$&'));
+  GL_RE = ks.length ? new RegExp('\\b(' + ks.join('|') + ')\\b', 'gi') : /(?!)/g;
   return GL_RE;
 }
 const glOn = () => LS.get('gloss', true);
-const GL_SKIP = /^(CODE|PRE|INPUT|TEXTAREA|SCRIPT|STYLE|SELECT|OPTION|text|tspan|svg)$/;
+const GL_SKIP = /^(CODE|PRE|INPUT|TEXTAREA|SCRIPT|STYLE|SELECT|OPTION|text|tspan|svg|math|mrow|mi|mn|mo|msup|msub|msubsup|mfrac|msqrt|mroot|mover|munder|munderover|mtable|mtr|mtd|mtext)$/i;
 let glBusy = false;
 function glossify(root) {
   if (!glOn() || !root || !root.querySelectorAll) return;
@@ -1045,7 +1210,7 @@ function glossify(root) {
   let hideT;
   const show = (el, saved) => {
     const k = el.dataset.k, zh = SITE.GLOSS[k]; if (!zh) return;
-    tip.innerHTML = `<b>${esc(el.textContent)}</b> — ${esc(zh)}${saved ? '<small>✓ 已加入生词本 / saved to vocabulary list</small>' : '<small>点击加入生词本 / tap to save</small>'}`;
+    tip.innerHTML = `<b>${esc(el.textContent)}</b> — ${esc(zh)}${saved ? `<small>✓ ${esc(TL('saved to vocabulary list', '已加入生词本'))}</small>` : `<small>${esc(TL('tap to save', '点击加入生词本'))}</small>`}`;
     tip.style.display = 'block';
     const r = el.getBoundingClientRect(); const w = tip.offsetWidth;
     tip.style.left = Math.max(6, Math.min(window.innerWidth - w - 6, r.left + r.width / 2 - w / 2)) + 'px';
@@ -1109,7 +1274,7 @@ SITE.mockRender = page => {
   function start(plan) {
     const qs = [];
     Object.entries(plan.per).forEach(([ch, k]) => {
-      const bank = SITE.banks[ch] || []; const gens = shuffle(bank.filter(q => q.t === 'gen')), fixed = shuffle(bank.filter(q => q.t !== 'gen'));
+      const bank = (SITE.banks[ch] || []).filter(q => q.t !== 'rubric'); const gens = shuffle(bank.filter(q => q.t === 'gen')), fixed = shuffle(bank.filter(q => q.t !== 'gen'));
       const nGen = gens.length ? Math.min(gens.length, Math.ceil(k / 2)) : 0;
       gens.slice(0, nGen).forEach(q => qs.push(q)); fixed.slice(0, k - nGen).forEach(q => qs.push(q));
     });
@@ -1163,14 +1328,14 @@ SITE.homeHTML = () => {
   const t = C.title || ['Study site', '复习网站'];
   const fresh = !Object.keys(stats()).length && !Object.keys(done()).length && !Object.keys(LS.get('wrec', {})).length;
   let h = (SITE.saveNewer ? BOX('warn', `This browser’s progress was written by a newer version (v${esc(SITE.saveNewer.site || '?')}). Open the newest file.`, `这个浏览器里的进度是更新的版本（v${esc(SITE.saveNewer.site || '?')}）写入的。请打开最新的文件。`) : '')
-    + (fresh ? BOX('note', 'First time in this browser? If you already studied with this page in another browser or on another device, bring your progress here: <a href="#/save">💾 Save & load</a>. (A newer version opened in the same browser keeps your progress by itself.)', '第一次在这个浏览器打开？如果你在别的浏览器或设备上用过这个网页，可以把进度搬过来：<a href="#/save">💾 存档与读档</a>。（在同一个浏览器打开新版本会自动继承进度。）') : '')
+    + (fresh ? BOX('note', 'First time in this browser? If you already studied with this page in another browser or on another device (or updated the file in Firefox), bring your progress here: <a href="#/save">💾 Save & load</a>. (Chromium browsers keep progress across updated files automatically.)', '第一次在这个浏览器打开？如果你在别的浏览器或设备上用过这个网页（或在 Firefox 里打开了新版文件），可以把进度搬过来：<a href="#/save">💾 存档与读档</a>。（Chromium 内核浏览器打开新版本会自动继承进度。）') : '')
     + `<div class="hero"><h1>${T(t[0], t[1])}</h1><div>${T('Interactive notes, visualizers and ' + nQ + ' practice questions built from the lecture slides.', '根据课件制作的交互式笔记、可视化工具和 ' + nQ + ' 道练习题。')}</div></div>
   <div class="card"><b>${T('How to use this page', '怎么用这个网页')}</b>${L([
     ['Switch language top-right: <b>EN</b> (exam language), <b>中文</b>, or <b>双语</b> (both). In EN, tap a dotted word for its Chinese meaning; it is saved to the <b>📒 vocabulary list</b>.', '右上角切换语言：<b>EN</b>（考试语言）、<b>中文</b>、<b>双语</b>。EN 模式下点带虚线的词看中文，会自动存进 <b>📒 生词本</b>。'],
     ['Each section = picture & hands-on widget → short notes → “Check yourself” questions. Do the questions; reading alone will not stick.', '每节 = 图和交互 → 简短笔记 → “自测”题。一定要做题，光看记不住。'],
     ['Not sure? Press <b>🤷 Don’t know</b> instead of guessing — it shows the answer and saves the question to the <b>📕 mistake bank</b>.', '不确定就按 <b>🤷 不会</b>，别蒙——会显示答案并把题放进 <b>📕 错题本</b>。'],
     ['🎲 questions are randomly generated — press “New question” for unlimited practice. The last section of each chapter is a test with NEW questions.', '带 🎲 的题是随机生成的——点“换一题”可以无限练。每章最后一节是全新题目的测试。'],
-    ['Progress is saved in this browser and carries over to newer versions of this file opened in the same browser. Another browser or device: <a href="#/save">💾 Save & load</a>. Want help? <a href="#/ai">🤖 Hand over to AI</a> copies a report of your results that any AI tutor can analyse. Keyboard: ← / → for previous / next section.', '进度保存在当前浏览器里，在同一个浏览器打开新版本的文件会自动继承。换浏览器或设备：<a href="#/save">💾 存档与读档</a>。需要帮忙？<a href="#/ai">🤖 交给 AI</a> 会把你的做题情况复制成一份报告，任何 AI 都能据此帮你分析。键盘 ← / → 切换上一节/下一节。']])}</div>
+    ['Progress is saved in this browser (Chromium browsers carry it over to newer versions automatically; Firefox may isolate per file). Another browser or device: <a href="#/save">💾 Save & load</a>. Want help? <a href="#/ai">🤖 Hand over to AI</a> copies a report of your results for an AI tutor. Keyboard: ← / → for previous / next section.', '进度保存在当前浏览器里（Chromium 浏览器打开新版文件会自动继承；Firefox 可能按文件隔离）。换浏览器或设备：<a href="#/save">💾 存档与读档</a>。需要帮忙？<a href="#/ai">🤖 交给 AI</a> 会复制做题报告便于外部答疑。键盘 ← / → 切换上一节/下一节。']])}</div>
   ${focusTable()}
   <h2>${T('Chapters', '章节')}</h2><div class="chgrid">${cards}</div>
   ${nW ? `<div class="exam" style="margin-top:14px"><b class="h">${T('Mistake bank', '错题本')}</b>${T(`You have <b>${nW}</b> question(s) to redo.`, `你有 <b>${nW}</b> 道错题待重做。`)} <a href="#/mistakes">${T('Go →', '去做 →')}</a></div>` : ''}`;
@@ -1585,7 +1750,7 @@ SITE.widgets.sortViz = (el, arg) => {
   const presets = arg.presets || [];
   const build = () => {
     el.innerHTML = `<div class="w"><div class="wt">${T('Sorting visualizer — runs the code line by line', '排序可视化——逐行运行代码')}</div>
-    <div class="row"><select class="in al">${algs.map(k => `<option value="${k}" ${k === alg ? 'selected' : ''}>${ALG_NAME[k]} / ${ALG_ZH[k]}</option>`).join('')}</select>
+    <div class="row"><select class="in al">${algs.map(k => `<option value="${k}" data-tl-en="${attr(ALG_NAME[k])}" data-tl-zh="${attr(ALG_ZH[k])}" ${k === alg ? 'selected' : ''}>${esc(TL(ALG_NAME[k], ALG_ZH[k]))}</option>`).join('')}</select>
     <input class="in mono ar" value="${arr.join(' ')}" style="flex:1;min-width:180px"><button class="btn sm pri go">${T('Load', '载入')}</button><button class="btn sm rnd">🎲 ${T('Random', '随机')}</button></div>
     ${presets.length ? `<div class="row" style="font-size:13px">${T('Examples', '例子')}: ${presets.map(p => `<button class="btn sm ps" data-p="${p.join(' ')}">[${p.join(' ')}]</button>`).join('')}</div>` : ''}
     <div class="vz"></div></div>`;
@@ -1682,6 +1847,7 @@ function passDrill(alg) {
    Every widget: fill the boxes like on the answer booklet → Check / Show answer / New data.
    ===================================================================== */
 (function () {
+  if (typeof SITE !== 'undefined' && SITE.wKinds) SITE.wKinds.t1 = 'answer sheet';
   const css = `
   .t1 .t1i{width:3.3em;padding:4px 3px;text-align:center;font-family:var(--mono);font-size:13.5px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink)}
   .t1 .t1i.m{width:6.5em}.t1 .t1i.w{width:12em;text-align:left}.t1 .t1i.xw{width:100%;max-width:26em;text-align:left}
@@ -1712,7 +1878,7 @@ const t1cmpVal = (got, exp) => {           // '-' / 'none' / empty-ish for an ex
   return t1norm(got) === t1norm(exp);
 };
 const t1in = (k, cls = '', ph = '') => `<input class="t1i ${cls}" data-k="${k}" placeholder="${ph}" autocomplete="off" spellcheck="false">`;
-const t1sel = (k, opts) => `<select class="t1i" data-k="${k}"><option value="">?</option>${opts.map(o => `<option value="${attr(o[0])}">${o[1]}</option>`).join('')}</select>`;
+const t1sel = (k, opts) => `<select class="t1i" data-k="${k}"><option value="">?</option>${opts.map(o => o.length > 2 ? `<option value="${attr(o[0])}" data-tl-en="${attr(o[1])}" data-tl-zh="${attr(o[2])}">${esc(TL(o[1], o[2]))}</option>` : `<option value="${attr(o[0])}">${o[1]}</option>`).join('')}</select>`;
 
 /** generic answer-sheet form.
  *  spec: { title, intro, body (html with t1in/t1sel keys), exp: {key: expected | {v, cmp}}, model (html shown with the answer), newData (fn → redraw) } */
@@ -1877,7 +2043,7 @@ SITE.widgets.sheetPass = (el, arg = {}) => {
     if (!arr || arg.random) arr = T1RANDARR(rint(5, 6), 1, 60);
     const P_ = T1.passes(arr, alg), n = arr.length, exp = {}, counts = arg.counts !== false && ['ibubble', 'iselection', 'bubble', 'selection', 'selmin'].includes(alg);
     let tc = 0, ts = 0;
-    let body = `${arg.fixed ? '' : `<div class="t1row">${T('Algorithm', '算法')}: <select class="algsel in">${Object.entries(T1_ALG).map(([k, v]) => `<option value="${k}" ${k === alg ? 'selected' : ''}>${v[1]} · ${v[0]}</option>`).join('')}</select></div>`}
+    let body = `${arg.fixed ? '' : `<div class="t1row">${T('Algorithm', '算法')}: <select class="algsel in">${Object.entries(T1_ALG).map(([k, v]) => `<option value="${k}" data-tl-en="${attr(v[0])}" data-tl-zh="${attr(v[1])}" ${k === alg ? 'selected' : ''}>${esc(TL(v[0], v[1]))}</option>`).join('')}</select></div>`}
       <div class="t1row"><b>${T(T1_ALG[alg][0], T1_ALG[alg][1])}</b></div><div class="t1lab">${T('Initial array', '初始数组')}</div>${t1arrShow(arr)}`;
     P_.forEach((p, k) => {
       p.a.forEach((v, i) => exp[`p${k}_${i}`] = String(v));
@@ -1941,7 +2107,7 @@ SITE.widgets.sheetRec = (el, arg = {}) => {
       exp[`k${k}`] = 'base' in f ? 'base' : 'general';
       if (!('base' in f)) exp[`n${k}`] = f.next.join(', ');
       body += `${k ? `<div class="t1arrow">↓ ${T('calls', '调用')}</div>` : ''}<div class="t1frame" style="margin-left:${Math.min(k, 4) * 8}px"><div class="t1row"><code>${fn}(</code>${k ? t1in('a' + k, 'm') : `<b>${f.args.join(', ')}</b>`}<code>)</code>
-        <span>${T('case', '情况')}: ${t1sel('k' + k, [['base', 'base / 基本'], ['general', 'general / 一般']])}</span></div>
+        <span>${T('case', '情况')}: ${t1sel('k' + k, [['base', 'base', '基本'], ['general', 'general', '一般']])}</span></div>
         <div class="t1row">${'base' in f ? `<span class="t1lab">${T('no further call', '不再调用')}</span>` : `<span>${T('next call', '下一次调用')}: <code>${fn}(</code>${t1in('n' + k, 'm')}<code>)</code></span>`}
         <span>↑ return ${t1in('r' + k, 'm')}</span></div></div>`;
       if (k === 0) exp[`a0`] = undefined;
@@ -2001,6 +2167,7 @@ SITE.widgets.sheetSteps = (el, arg = {}) => {
    The "sample test" is FICTIONAL — it only shows how real past papers drive the site. */
 SITE.course = {
   id: 'ssb-demo-sorting',
+  codeLang: 'cpp',
   lang: 'both',
   title: ['Sorting Algorithms — demo course', '排序算法——示例课程'],
   chapters: [
@@ -2340,10 +2507,22 @@ SITE.bank('ch2', [
 })();
 /* ---- boot ---- */
 saveBoot();   // stamp stored progress with its format; upgrade older formats (references/design.md)
-$$('#langseg button').forEach(b => b.onclick = () => setLang(b.dataset.l));
-setLang(LS.get('lang', SITE.course.lang || 'zh'));
-const glSync = () => { document.documentElement.classList.toggle('nogl', !glOn()); $('#glbtn').classList.toggle('on', glOn()); };
-$('#glbtn').onclick = () => { LS.set('gloss', !glOn()); glSync(); if (glOn()) glossify($('#page')); };
+(function () {
+  const langs = allowedLangs(), seg = $('#langseg'), labels = SITE.course.langLabels || {};
+  if (seg) {
+    $$('button', seg).forEach(b => {
+      if (!langs.includes(b.dataset.l)) b.style.display = 'none';
+      else if (labels[b.dataset.l]) b.textContent = labels[b.dataset.l];
+      b.onclick = () => setLang(b.dataset.l);
+    });
+    if (langs.length <= 1) seg.style.display = 'none';
+  }
+  const hasGloss = Object.keys(SITE.GLOSS || {}).length > 0 && langs.some(l => l !== 'zh');
+  if (!hasGloss && $('#glbtn')) $('#glbtn').style.display = 'none';
+})();
+setLang(LS.get('lang', SITE.course.lang || allowedLangs()[0] || 'zh'));
+const glSync = () => { document.documentElement.classList.toggle('nogl', !glOn()); const b = $('#glbtn'); if (b) b.classList.toggle('on', glOn()); };
+if ($('#glbtn')) $('#glbtn').onclick = () => { LS.set('gloss', !glOn()); glSync(); if (glOn()) glossify($('#page')); };
 glSync();
 window.addEventListener('hashchange', render);
 render();

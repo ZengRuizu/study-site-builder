@@ -49,7 +49,7 @@ The honest trade-off: it needs an AI agent that can run code (≈30–90 minutes
 </tr>
 </table>
 
-Also in every site: 10+ exercise types (MCQ, multi-select, fill-in, drag-to-bucket, code cloze, true/false sprint, flashcards), collapsed refreshers for knowledge the slides assume, a vocabulary list, a per-chapter test of new questions, and a timed mock exam.
+Also in every site: 12+ exercise types (MCQ, multi-select, fill-in, self-graded rubric answers, drag-to-bucket, code cloze, text cloze, true/false sprint, flashcards), offline TeX math (`addons/math-tex/`), configurable syntax highlighting (`cpp`/`python`/`js`/`java`/`sql`/`plain`), collapsed refreshers, a vocabulary list, a per-chapter test of new questions, and a timed mock exam.
 
 ## Quick start
 
@@ -94,9 +94,11 @@ Want to see the result first? Open the [demo](https://zengruizu.github.io/study-
 - **Claude app (claude.ai):** download this repository as a zip and upload it in the Skills section of the settings; code execution must be on.
 - **Agents without skill support:** they read `AGENTS.md`, which points to `SKILL.md`.
 - **Build a course by hand:** `python scripts/build.py examples/demo-sorting` → `examples/demo-sorting/dist/index.html` (use `python3` on macOS/Linux).
-- **Quality gate:** `pip install playwright && python -m playwright install chromium`, then `python scripts/verify.py <built.html>` (must print `RESULT: PASS`).
+- **Quality gate:** `python3 scripts/verify.py <built.html>` (needs Playwright; uses an installed Chrome or Edge, otherwise run `python -m playwright install chromium`; must print `RESULT: PASS`).
+- **Unit tests:** `node --test tests/test_engine.mjs` and `python3 -m unittest discover -s tests`.
+- **Contributing:** see [CONTRIBUTING.md](CONTRIBUTING.md) for add-on contracts and test commands.
 
-Requirements: Python 3; Node (optional, syntax check); Playwright + Chromium (optional, quality gate).
+Requirements: Python 3; Node (syntax check & unit tests); Chromium / Chrome (or Playwright + Chromium) for the quality gate.
 </details>
 
 ## How it works
@@ -118,11 +120,13 @@ SKILL.md            instructions for the agent (the skill itself)
 AGENTS.md           pointer for non-Claude agents
 engine/             the runtime that is inlined into every site
 scripts/            build.py · verify.py (quality gate)
-references/         authoring API · pedagogy rules · quality checklist
-templates/course/   starting point for a new course
-addons/             optional widget packs (cs-algorithms: sort visualizer, exam answer sheets)
-examples/           demo-sorting — the demo course source
-docs/               the built demo (GitHub Pages) + screenshots
+references/         authoring API · pedagogy rules · quality checklist · storage/version rules
+templates/course/   discipline-neutral starting point for a new course
+addons/             optional packs (cs-algorithms: visualizer & answer sheets · math-tex: offline TeX math)
+examples/           demo-sorting (CS) · demo-general (Calculus & quantitative reasoning)
+tests/              Node engine unit tests · Python CLI tests
+docs/               the built demo (GitHub Pages) + architecture & design audit (ARCHITECTURE.md) + screenshots
+CONTRIBUTING.md     contributor guide and add-on contract
 ```
 
 ## Copyright — please read

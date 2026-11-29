@@ -284,6 +284,16 @@ html.lang-both .fc-face span.zh{display:block;margin-left:0;font-size:.85em}
 pre.code input.cz{font-family:var(--mono);font-size:13.5px;background:#34323c;color:#fff;border:0;border-bottom:2px dashed #f5b041;border-radius:3px;padding:0 3px;margin:0 1px;text-align:center}
 pre.code input.cz.ok{border:2px solid #6aa6ff;background:#1b3360}
 pre.code input.cz.no{border:2px dashed #ff7b54;background:#5a1f12;text-decoration:line-through;text-decoration-color:#ff7b54}
+input.cz.txt{font:inherit;font-size:14.5px;background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-bottom:2px dashed var(--amber);border-radius:5px;padding:1px 5px;margin:0 2px;text-align:center;max-width:100%}
+input.cz.txt.ok{border:2px solid var(--ok);background:var(--ok-soft);color:var(--ok);font-weight:600}
+input.cz.txt.no{border:2px dashed var(--bad);background:var(--bad-soft);color:var(--bad);text-decoration:line-through}
+textarea.ans-ta{width:100%;min-height:84px;resize:vertical;font:inherit;font-size:14.5px;border:1px solid var(--line);background:var(--panel2);color:var(--ink);border-radius:8px;padding:8px 10px}
+.rb-box{margin-top:8px;padding:10px 12px;border-radius:9px;background:var(--panel2);border:1px solid var(--line)}
+.rb-list{margin:8px 0;padding:0;list-style:none}
+.rb-list li{display:flex;gap:8px;align-items:flex-start;margin:4px 0;font-size:14.5px}
+.tc-body{font-size:15.5px;line-height:1.85;margin:8px 0}
+math{font-size:1.05em}
+math[display="block"]{display:block;margin:10px auto;overflow-x:auto;max-width:100%}
 </style>
 </head>
 <body>
@@ -297,7 +307,7 @@ Open the same file in a real browser: on a computer, double-click it (Chrome / E
   <button class="menu-btn" onclick="document.body.classList.toggle('menu')">☰</button>
   <div class="brand">{{BRAND}}</div>
   <div class="sp"></div>
-  <button class="glbtn" id="glbtn" title="Underlined English words: tap for Chinese / 英文单词点一下看中文">📖<span class="glt"> <span class="en">Word help</span><span class="zh">查词</span></span></button>
+  <button class="glbtn" id="glbtn" title="Underlined English words: tap for Chinese" data-title-en="Underlined English words: tap for Chinese" data-title-zh="带虚线的英文词：点一下看中文">📖<span class="glt"> <span class="en">Word help</span><span class="zh">查词</span></span></button>
   <div class="seg" id="langseg">
     <button data-l="en">EN</button><button data-l="zh">中文</button><button data-l="both">双语</button>
   </div>
