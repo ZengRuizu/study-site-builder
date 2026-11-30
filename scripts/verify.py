@@ -244,6 +244,22 @@ def main():
                   }
                 }
               }
+              // written answer: compare → tick marking points → record; a low score must land in the mistake bank
+              const rq = SITE.allQs().find(q => q.t === 'rubric' && q.rubric && q.rubric.length && q.g !== 'final');
+              if (rq) {
+                const sec = SITE.chapters.find(c => c.id === rq.ch);
+                for (const s of (sec ? sec.sections : [])) {
+                  location.hash = '#/' + rq.ch + '/' + s.id; await new Promise(r => setTimeout(r, 120));
+                  const el = [...document.querySelectorAll('#page .q')].find(e => e.querySelector('.ans-ta') && !e.dataset.done);
+                  if (!el) continue;
+                  el.querySelector('.ans-ta').value = 'test answer'; el.querySelector('.chk').click();
+                  const rec = el.querySelector('.rb-rec'), ai = el.querySelector('.rb-ai');
+                  if (!ai) bad.push('written answer: no "Copy for AI marking" button');
+                  if (rec) { rec.click(); if (!el.dataset.done || !el.classList.contains('wrong')) bad.push('written answer: recording a score of 0 did not mark it wrong'); }
+                  else if (el.querySelectorAll('.rb-pt').length) bad.push('written answer: marking points shown but no "Record my score" button');
+                  break;
+                }
+              }
               // mock exam start + verify .dk on every generated/static question + submit
               location.hash = '#/mock';
               await new Promise(r => setTimeout(r, 150));

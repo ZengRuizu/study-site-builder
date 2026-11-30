@@ -96,7 +96,7 @@ SITE.bank('ch1', [
   { g: 'concept', t: 'mcq',   q: [en, zh], o: [[en, zh], …] | ['A', 'B'], a: 0, e: [en, zh] },
   { g: 'concept', t: 'multi', q: [en, zh], o: […], a: [0, 2], e: [en, zh] },
   { g: 'trace',   t: 'fill',  q: [en, zh], code: `…`, a: ['main', 'also accepted'], ph: 'placeholder', e: [en, zh] },
-  { g: 'reason',  t: 'rubric', q: [en, zh], model: [en, zh], rubric: [[ptEn, ptZh], …], e: [en, zh] },
+  { g: 'reason',  t: 'rubric', q: [en, zh], model: [en, zh], rubric: [[ptEn, ptZh], …], pass: 0.75, e: [en, zh] },
   { g: 'gen',     t: 'gen',   make: () => ({ t: 'fill' | 'mcq', q, o?, a, e, code? }) },
   { g: 'final',   t: 'mcq',   … },   // chapter test: NEW variants only
 ]);
@@ -105,7 +105,8 @@ SITE.bank('ch1', [
 - Fill answers are compared case-insensitively; spaces, brackets and commas are normalised; list every acceptable form.
 - **Ids are positional** (`ch1-1`, `ch1-2`, …) unless you set `id`. The mistake bank and stats are stored by id, so after students start using the page: **append new questions at the end of a bank** (or give explicit ids). Never insert in the middle or reorder. Same for widget record keys. See `references/design.md`.
 - Group names are free (`concept`, `trace`, `code`, `gen`, `final` …). `final` is the chapter test; `gen` holds generators.
-- Mock exam split per chapter: `SITE.course.mock = { quick: {ch1: 8, …}, full: {ch1: 15, …} }`, otherwise proportional to bank size.
+- **Written answers (`rubric`)** — explanations, proofs, definitions, essay-style questions. The student writes, presses “Compare with model answer”, ticks the marking points the answer really has; the score is recorded, and below `pass` (share of points, default 0.75) the question goes to the mistake bank. “📋 Copy for AI marking” copies the question, marking points, model answer and the student's text as a ready-made prompt; the 🤖 AI report lists the latest written answers too. Write one marking point per mark of the real mark scheme, each one checkable (“names the pumping length p”, not “good explanation”). Written answers are not drawn into the mock exam.
+- Mock exam split per chapter: `SITE.course.mock = { quick: {ch1: 8, …}, full: {ch1: 15, …} }`, otherwise by each chapter's `focus` share of past-paper marks (the past-paper bank keeps its share by size), or proportional to bank size when there is no `focus`.
 
 ## Exam focus (where to spend time)
 

@@ -147,7 +147,7 @@
   }
   const texInner = src => parseTeX(src);
   function texToMathML(tex, display) {
-    try { return `<math xmlns="http://www.w3.org/1998/Math/MathML"${display ? ' display="block"' : ''}>${texInner(tex)}</math>`; }
+    try { return `<math xmlns="http://www.w3.org/1998/Math/MathML" alttext="${escXml(tex).replace(/"/g, '&quot;')}"${display ? ' display="block"' : ''}>${texInner(tex)}</math>`; }
     catch (e) { return `<code>${escXml(tex)}</code>`; }
   }
   const M = tex => texToMathML(tex, false);

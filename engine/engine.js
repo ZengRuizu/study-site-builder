@@ -163,7 +163,7 @@ function recordAnswer(q, ok, inMistakes, id, given) {
   if (!ok) wb.add(q.id); else if (inMistakes) wb.delete(q.id);
   LS.set('wrong', [...wb]);
 }
-function plain(h) { return String(h == null ? '' : h).replace(/<br\s*\/?>/g, ' / ').replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim(); }
+function plain(h) { return String(h == null ? '' : h).replace(/<math\b[^>]*\balttext="([^"]*)"[\s\S]*?<\/math>/g, ' $$$1$$ ').replace(/<br\s*\/?>/g, ' / ').replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim(); }
 function optPlain(o) { return plain(Array.isArray(o) ? o[0] : o); }
 function ansText(q) { const L = 'ABCDEFGH';
   if (q.t === 'mcq') return L[q.a] + '. ' + optPlain(q.o[q.a]);
@@ -185,6 +185,22 @@ function enOnly(h) { return plain(String(h).replace(/<span class="zh">[\s\S]*?<\
 function wRec(key, got, n, label) { const all = LS.get('wrec', {}); const r = all[key] || { n: 0 }; r.n++; if (label) r.lb = enOnly(label).slice(0, 100); r.last = got; r.of = n; const pct = n ? Math.round(got / n * 100) : 0;
   r.bp = Math.max(r.bp != null ? r.bp : (r.best != null && r.of ? Math.min(100, Math.round(r.best / r.of * 100)) : 0), pct); delete r.best; r.t = Date.now(); all[key] = r; LS.set('wrec', all); }
 function wRecHTML(key) { const r = LS.get('wrec', {})[key]; return r ? `<span class="wrec">${T('Last', '上次')} ${r.last}/${r.of} · ${T('best', '最好')} ${r.bp != null ? r.bp : Math.min(100, Math.round((r.best || 0) / (r.of || 1) * 100))}% · ${T('done', '做过')} ${r.n}× · ${agoText(r.t)}</span>` : ''; }
+/* ---- written answers (t: 'rubric'): self-marking against the marking points, or hand to an AI to mark ---- */
+const ansLangName = () => ({ zh: 'Chinese (简体中文)', en: 'English', both: 'Chinese, keeping English technical terms' }[curLang()] || 'English');
+function rubricPrompt(q, txt) {
+  const pts = (q.rubric || []).map((x, i) => `${i + 1}. ${plain(Array.isArray(x) ? x[0] : x)}`);
+  const model = q.model ? plain(Array.isArray(q.model) ? q.model[0] : q.model) : '';
+  return [`You are the examiner for the course "${plain(enOnly((SITE.course.title || ['this course'])[0]))}". Mark this written answer strictly, the way the real exam would.`, '',
+    `QUESTION: ${plain(q.q[0])}`, '',
+    pts.length ? `MARKING POINTS (${pts.length}):\n${pts.join('\n')}` : '', model ? `\nMODEL ANSWER: ${model}` : '', '',
+    `STUDENT'S ANSWER:\n${txt || '(nothing written)'}`, '',
+    `Reply in ${ansLangName()}. For each marking point: earned or not, quoting the student's words. Then the score${pts.length ? ` out of ${pts.length}` : ''}, the single most important fix, and a corrected version of the answer that keeps the student's own wording where it is right.`].filter(x => x !== '').join('\n');
+}
+async function copyOrShow(text, box) {   // clipboard, or a selected text box when the browser blocks it
+  try { await navigator.clipboard.writeText(text); box.innerHTML = `<span class="tag-ok">✓ ${T('Copied — paste it into any AI chat.', '已复制——粘贴到任意 AI 对话里即可。')}</span>`; }
+  catch (e) { box.innerHTML = `<span class="tag-no">${T('Automatic copy was blocked — press Ctrl+C:', '浏览器拦截了自动复制——请按 Ctrl+C：')}</span><textarea readonly style="width:100%;min-height:120px;font-size:12.5px">${esc(text)}</textarea>`; const t = $('textarea', box); t.focus(); t.select(); }
+}
+
 /* opts: deferred (mock exam: no feedback until _reveal), cur (a generated question to show again), onAnswer(ok, cur, raw).
    el._collect() answers from what is typed/selected but not yet submitted; el._replay(raw) redraws a saved answer without recording it again. */
 function renderQuestion(q, no, opts = {}) {
@@ -222,28 +238,43 @@ function renderQuestion(q, no, opts = {}) {
       if (opts.deferred) { el._reveal = reveal; res.innerHTML = `<div class="fb" style="color:var(--blue)">${shown ? '🤷 ' + T('Marked as don’t know', '已标记为不会') : T('Answer recorded', '已作答')}</div>`; }
       else reveal();
     };
+    let selfScore = null;
     const showRubricPanel = (allowGrade, txt) => {
+      const pts = cur.rubric || [], pass = cur.pass || 0.75;
       let rh = `<div class="rb-box">`;
       if (cur.model) rh += `<div><b>${T('Model answer', '参考答案')}</b></div><div style="margin:4px 0">${Array.isArray(cur.model) ? T(cur.model[0], cur.model[1]) : cur.model}</div>`;
-      if (cur.rubric && cur.rubric.length) {
-        rh += `<div style="margin-top:6px"><b>${T('Key points (check what you hit)', '评分要点（勾选你写到的）')}</b></div><ul class="rb-list">` +
-          cur.rubric.map(pt => `<li><label><input type="checkbox" class="rb-pt"> ${Array.isArray(pt) ? T(pt[0], pt[1]) : pt}</label></li>`).join('') + `</ul>`;
-      }
-      if (allowGrade) {
-        rh += `<div class="row"><button class="btn sm pri rb-ok">✓ ${T('Got all key points', '要点基本答全')}</button><button class="btn sm rb-no">✗ ${T('Missed points (review)', '有遗漏（进错题本）')}</button></div>`;
-      }
-      rh += `</div>`;
+      if (pts.length) rh += `<div style="margin-top:6px"><b>${T('Marking points — tick the ones your answer really has', '评分点——勾选你的答案确实写到的')}</b></div><ul class="rb-list">` +
+          pts.map(pt => `<li><label><input type="checkbox" class="rb-pt"> ${Array.isArray(pt) ? T(pt[0], pt[1]) : pt}</label></li>`).join('') + `</ul>`;
+      if (allowGrade) rh += pts.length
+        ? `<div class="row"><span class="rb-sc" style="font-weight:700"></span><button class="btn sm pri rb-rec">${T('Record my score', '记录得分')}</button></div>`
+        : `<div class="row"><button class="btn sm pri rb-ok">✓ ${T('Got all key points', '要点基本答全')}</button><button class="btn sm rb-no">✗ ${T('Missed points (review)', '有遗漏（进错题本）')}</button></div>`;
+      rh += `<div class="row"><button class="btn sm rb-ai">📋 ${T('Copy for AI marking', '复制给 AI 批改')}</button><span style="font-size:13px;color:var(--muted)">${T('Not sure a point counts? Let an AI mark it.', '拿不准某一点算不算？交给 AI 批改。')}</span></div><div class="rb-aimsg" style="font-size:14px"></div></div>`;
       res.innerHTML = rh;
-      if (allowGrade) {
-        $('.rb-ok', res).onclick = () => { if (el.dataset.done) return; el.dataset.done = 1; finish(true, false, null, txt || '(self-checked: ok)'); };
-        $('.rb-no', res).onclick = () => { if (el.dataset.done) return; el.dataset.done = 1; finish(false, false, null, txt || '(self-checked: missed)'); };
+      $('.rb-ai', res).onclick = () => copyOrShow(rubricPrompt(cur, txt), $('.rb-aimsg', res));
+      if (!allowGrade) return;
+      const grade = (ok, got) => {
+        if (el.dataset.done) return; el.dataset.done = 1;
+        if (got != null) { selfScore = [got, pts.length]; if (q.id) { const ws = LS.get('wscore', {}); ws[q.id] = { got, of: pts.length, t: Date.now() }; LS.set('wscore', ws); } }
+        finish(ok, false, null, (got != null ? `[self-score ${got}/${pts.length}] ` : '') + (txt || '(nothing written)'));
+      };
+      if (pts.length) {
+        const boxes = $$('.rb-pt', res), sc = $('.rb-sc', res), need = Math.ceil(pass * pts.length - 1e-9);
+        const upd = () => { const k = boxes.filter(b => b.checked).length; sc.innerHTML = `${k} / ${pts.length} ` + (k >= need ? `<span class="tag-ok">${T('pass', '及格')}</span>` : `<span class="tag-no">${T(`need ${need} — goes to the mistake bank`, `需要 ${need} 点——会进错题本`)}</span>`); };
+        boxes.forEach(b => b.onchange = upd); upd();
+        $('.rb-rec', res).onclick = () => { const k = boxes.filter(b => b.checked).length; grade(k >= need, k); };
+      } else {
+        $('.rb-ok', res).onclick = () => grade(true);
+        $('.rb-no', res).onclick = () => grade(false);
       }
     };
     const finishShow = (ok, shown) => {
       el.classList.add(ok ? 'right' : 'wrong');
-      let fb = shown ? `<div class="fb no">🤷 ${T('Marked “don’t know” — saved to the mistake bank. Here is the answer:', '已标记“不会”——已放进错题本。答案如下：')}</div>` : `<div class="fb ${ok ? 'ok' : 'no'}">${ok ? T('✓ Correct', '✓ 正确') : T('✗ Not quite', '✗ 错了')}</div>`;
+      let fb = shown ? `<div class="fb no">🤷 ${T('Marked “don’t know” — saved to the mistake bank. Here is the answer:', '已标记“不会”——已放进错题本。答案如下：')}</div>`
+        : cur.t === 'rubric' ? `<div class="fb ${ok ? 'ok' : 'no'}">${ok ? T('✓ Pass', '✓ 及格') : T('✗ Below the pass mark — saved to the mistake bank', '✗ 没到及格点——已放进错题本')}</div>`
+        : `<div class="fb ${ok ? 'ok' : 'no'}">${ok ? T('✓ Correct', '✓ 正确') : T('✗ Not quite', '✗ 错了')}</div>`;
       if (cur.t === 'fill') fb += `<div style="margin-top:4px">${T('Answer', '答案')}: <code style="font-family:var(--mono)">${esc(cur.a[0])}</code></div>`;
       if (cur.t === 'rubric') {
+        if (selfScore) fb += `<div style="margin-top:4px">${T('Your self-score', '自评得分')}: <b>${selfScore[0]} / ${selfScore[1]}</b></div>`;
         if (cur.model) fb += `<div class="rb-box"><b>${T('Model answer', '参考答案')}</b><div style="margin-top:4px">${Array.isArray(cur.model) ? T(cur.model[0], cur.model[1]) : cur.model}</div></div>`;
         if (cur.rubric && cur.rubric.length) fb += `<div class="rb-box"><b>${T('Key points', '评分要点')}</b>${L(cur.rubric)}</div>`;
       }
@@ -644,6 +675,14 @@ Answer in ${langName}. Be direct and concise. Do not repeat this data back.`);
     wk.forEach(k => { const r = W[k], ty = k.split(':')[0], name = r.lb || ((DECK.cloze[k.slice(3)] || DECK.judge[k.slice(3)] || DECK.textCloze[k.slice(3)] || {}).t || [k.slice(3)])[0];
       const best = r.bp != null ? r.bp : Math.min(100, Math.round((r.best || 0) / (r.of || 1) * 100));
       L.push(`| ${kind[ty] || ty}: ${plain(name)} | ${r.last}/${r.of} | ${best}% | ${r.n} | ${new Date(r.t).toLocaleString()} |`); });
+  }
+  const WT = LS.get('wtext', {}), WS = LS.get('wscore', {}), wq = all.filter(q => q.t === 'rubric' && WT[q.id]).sort((a, b) => ((S[b.id] || {}).t || 0) - ((S[a.id] || {}).t || 0));
+  if (wq.length) {
+    L.push('', `## Written answers (${wq.length}) — self-marked against the marking points; check the marking`);
+    wq.slice(0, 15).forEach(q => { const sc = WS[q.id];
+      L.push(`- **[${chName(q.c || q.ch)} · ${q.id}]** ${plain(q.q[0]).slice(0, 300)}${sc ? ` — self-score ${sc.got}/${sc.of}` : ''}`);
+      if (q.rubric && q.rubric.length) L.push(`  - marking points: ${q.rubric.map(x => plain(Array.isArray(x) ? x[0] : x)).join(' | ').slice(0, 500)}`);
+      L.push(`  - student wrote: ${WT[q.id].replace(/\s+/g, ' ').slice(0, 700)}`); });
   }
   const weak = all.filter(q => { const r = S[q.id]; return r && (r.c + r.w) && !qMastered(r); }).sort((a, b) => S[b.id].t - S[a.id].t);
   L.push('', `## Not mastered yet (${weak.length}) — latest first`);

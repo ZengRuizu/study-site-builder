@@ -2,6 +2,10 @@
 
 All notable changes to the skill. Dates are YYYY-MM-DD.
 
+## 2026-11-30
+- **Mock exam**: an unfinished paper survives leaving the page (same questions, including generated ones, and the answers given so far — “Continue it” / “Discard it”); answers typed or selected but never checked are collected at hand-in instead of counting as unanswered; without `SITE.course.mock` the paper is split by past-paper marks (`focus` pct) when known; a notice when time is up.
+- **Written answers (`rubric`)**: tick the marking points to get a score (pass mark `pass`, default 0.75; below it the question goes to the mistake bank); “📋 Copy for AI marking” builds a marking prompt; the AI report lists the latest written answers with their self-scores. Formulas from `addons/math-tex` keep their TeX source, so copied text shows `$…$` instead of run-together letters.
+
 ## 2026-11-29
 - **Save & storage hardening**: fixed `saveMerge` so unset `SAVE_KEEP` / `tm:*` preferences are never imported, timestamped `{ t }` objects in custom keys resolve newest-wins, and resolved mistakes do not resurrect from older saves; `replace` now preserves `tm:*` timers; `saveBoot` and `saveParse` validate `fmt` as integer `>= 1` and avoid stamping `_meta.fmt` on failed migration; `LS.set` surfaces an on-page warning when storage fails or is full.
 - **Cross-discipline engine support**: configurable code highlighter (`SITE.course.codeLang`: `cpp` | `python` | `js` | `java` | `sql` | `plain`) and `aiReport()` fence language; `textCloze` widget for non-code blanks; `rubric` self-graded short-answer/proof question type (`model` + `rubric` checklist + "Don't know"); optional `langs` / `langLabels` for single-language courses; `TL(en, zh)` + `SITE.onLang` eliminating mixed-language `<select>` options; Chinese length check (`> 22` chars) in `T()`.
