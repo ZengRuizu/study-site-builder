@@ -73,7 +73,7 @@ function loadEngine(storage = makeStorage()) {
   vm.createContext(ctx);
   const code = fs.readFileSync(path.join(ROOT, 'engine/engine.js'), 'utf8');
   // Expose lexical top-level const/let helpers on ctx for unit testing
-  const expose = '\nglobalThis.__EXPORTS__ = { SITE, LS, T, TL, curLang, allowedLangs, setLang, hlLine, codeHTML, normAns, recordAnswer, qMastered, saveBoot, saveRead, saveWriteAll, saveExport, saveParse, saveMerge, saveApply, saveUndo, saveHash, saveB64, SAVE_FMT, SAVE_MIGRATE, SAVE_KEEP };';
+  const expose = '\nglobalThis.__EXPORTS__ = { SITE, LS, T, TL, curLang, allowedLangs, setLang, hlLine, codeHTML, normAns, recordAnswer, qMastered, saveBoot, saveRead, saveWriteAll, saveExport, saveParse, saveMerge, saveApply, saveUndo, saveHash, saveB64, SAVE_FMT, SAVE_MIGRATE, SAVE_KEEP, mockSplit };';
   ctx.globalThis = ctx;
   vm.runInContext(code + expose, ctx);
   ctx.__EXPORTS__.SITE.course = { id: 'unit-course', savePrefix: 'UNIT', title: ['Unit Course', '单元测试课'], lang: 'both' };
@@ -217,4 +217,17 @@ test('addons/cs-algorithms/sim.js and addons/math-tex/tex.js produce expected ou
   assert.match(fl, /ℒ/);
   assert.doesNotMatch(fl, /merror/);
   assert.match(texMod.M('\\notacommand x'), /<merror>/);   // unknown commands are visible, not silently printed as letters
+});
+
+test('mockSplit: by question count, or by past-paper marks (past-paper bank keeps its share)', () => {
+  const E = loadEngine(), S = E.SITE;
+  const mk = (ch, n) => Array.from({ length: n }, (_, i) => ({ t: 'mcq', ch, id: ch + '-' + (i + 1) }));
+  S.chapters = [{ id: 'a' }, { id: 'b' }, { id: 'pp' }];
+  S.banks = { a: mk('a', 30), b: mk('b', 10), pp: mk('pp', 10) };
+  assert.deepEqual({ ...E.mockSplit(10) }, { a: 6, b: 2, pp: 2 });
+  S.course.focus = { bank: 'pp', chapters: { a: { pct: 25 }, b: { pct: 75 } } };
+  const per = { ...E.mockSplit(10) };
+  assert.equal(per.pp, 2);
+  assert.ok(per.b > per.a, 'chapter with more marks gets more questions');
+  assert.equal(per.a + per.b, 8);
 });

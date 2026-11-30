@@ -254,9 +254,26 @@ def main():
                 const mQs = document.querySelectorAll('#mockarea .q').length;
                 const mDk = document.querySelectorAll('#mockarea .q .dk').length;
                 if (mQs > 0 && mQs !== mDk) bad.push('mock exam has questions without Don\\'t know');
-                const sub = document.querySelector('#mockarea > .row > .btn.pri');
-                if (sub) { sub.click(); sub.click(); }
-                if (mQs > 0 && !document.querySelector('#mockarea > .card')) bad.push('mock exam submit did not show result card');
+                // leave the page and come back: the unfinished paper must be offered and restored with its answers
+                const qsNow = () => [...document.querySelectorAll('#mockarea .q')];
+                const firstMcq = qsNow().findIndex(q => q.querySelector('.opt') && !q.querySelector('.chk'));
+                if (firstMcq >= 0) qsNow()[firstMcq].querySelector('.opt').click();
+                const texts = qsNow().map(q => q.querySelector('.qtext').textContent);
+                location.hash = '#/'; await new Promise(r => setTimeout(r, 120)); location.hash = '#/mock'; await new Promise(r => setTimeout(r, 150));
+                const res = document.querySelector('#mkres');
+                if (mQs > 0 && !res) bad.push('unfinished mock exam was not offered after leaving the page');
+                if (res) {
+                  res.click(); await new Promise(r => setTimeout(r, 150));
+                  if (JSON.stringify(qsNow().map(q => q.querySelector('.qtext').textContent)) !== JSON.stringify(texts)) bad.push('resumed mock exam shows different questions');
+                  if (firstMcq >= 0 && !qsNow()[firstMcq].dataset.done) bad.push('resumed mock exam lost a saved answer');
+                  const fill = qsNow().find(q => q.querySelector('input.ans') && !q.dataset.done);
+                  if (fill) fill.querySelector('input.ans').value = 'x';
+                  const sub = document.querySelector('#mockarea > .row > .btn.pri');
+                  if (sub) { sub.click(); sub.click(); }
+                  if (fill && /Not answered/.test(fill.querySelector('.res').textContent)) bad.push('mock exam: a typed fill answer without Check counted as not answered');
+                  if (!document.querySelector('#mockarea > .card')) bad.push('mock exam submit did not show result card');
+                  if (LS.get('mock', null)) bad.push('mock exam still stored after hand-in');
+                }
               }
               // click widget controls across sections
               for (const ch of SITE.chapters) {

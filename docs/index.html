@@ -506,9 +506,12 @@ function enOnly(h) { return plain(String(h).replace(/<span class="zh">[\s\S]*?<\
 function wRec(key, got, n, label) { const all = LS.get('wrec', {}); const r = all[key] || { n: 0 }; r.n++; if (label) r.lb = enOnly(label).slice(0, 100); r.last = got; r.of = n; const pct = n ? Math.round(got / n * 100) : 0;
   r.bp = Math.max(r.bp != null ? r.bp : (r.best != null && r.of ? Math.min(100, Math.round(r.best / r.of * 100)) : 0), pct); delete r.best; r.t = Date.now(); all[key] = r; LS.set('wrec', all); }
 function wRecHTML(key) { const r = LS.get('wrec', {})[key]; return r ? `<span class="wrec">${T('Last', '上次')} ${r.last}/${r.of} · ${T('best', '最好')} ${r.bp != null ? r.bp : Math.min(100, Math.round((r.best || 0) / (r.of || 1) * 100))}% · ${T('done', '做过')} ${r.n}× · ${agoText(r.t)}</span>` : ''; }
+/* opts: deferred (mock exam: no feedback until _reveal), cur (a generated question to show again), onAnswer(ok, cur, raw).
+   el._collect() answers from what is typed/selected but not yet submitted; el._replay(raw) redraws a saved answer without recording it again. */
 function renderQuestion(q, no, opts = {}) {
-  let cur = q.t === 'gen' ? Object.assign(q.make(), { gen: true, g: q.g }) : q;
+  let cur = q.t === 'gen' ? Object.assign(opts.cur || q.make(), { gen: true, g: q.g }) : q;
   const el = document.createElement('div'); el.className = 'q';
+  let replaying = false;
   const draw = () => {
     el.className = 'q';
     const DK = `<button class="btn sm dk" title="${attr(TL('Count it as wrong and show the answer', '记为错题并显示答案'))}" data-title-en="Count it as wrong and show the answer" data-title-zh="记为错题并显示答案">🤷 ${T('Don’t know', '不会')}</button>`;
@@ -532,10 +535,10 @@ function renderQuestion(q, no, opts = {}) {
     if (cur.gen && !opts.deferred) h += `<div class="row"><button class="btn sm regen">🎲 ${T('New question', '换一题')}</button></div>`;
     el.innerHTML = h;
     const res = $('.res', el);
-    const finish = (ok, shown, paint, given) => {
-      recordAnswer(cur, ok && !shown, opts.inMistakes, q.id, shown ? "(don't know)" : given);
+    const finish = (ok, shown, paint, given, raw) => {
+      if (!replaying) recordAnswer(cur, ok && !shown, opts.inMistakes, q.id, shown ? "(don't know)" : given);
       const hs = $('.hist', el); if (hs && !opts.deferred) hs.outerHTML = histHTML(q.id);
-      opts.onAnswer && opts.onAnswer(ok && !shown, cur);
+      opts.onAnswer && opts.onAnswer(ok && !shown, cur, shown ? { dk: 1 } : raw);
       const reveal = () => { paint && paint(); finishShow(ok, shown); };
       if (opts.deferred) { el._reveal = reveal; res.innerHTML = `<div class="fb" style="color:var(--blue)">${shown ? '🤷 ' + T('Marked as don’t know', '已标记为不会') : T('Answer recorded', '已作答')}</div>`; }
       else reveal();
@@ -573,7 +576,7 @@ function renderQuestion(q, no, opts = {}) {
         if (el.dataset.done) return; el.dataset.done = 1;
         const i = +b.dataset.i, ok = i === cur.a;
         b.classList.add('sel');
-        finish(ok, false, () => { b.classList.remove('sel'); $$('.opt', el).forEach(x => { if (+x.dataset.i === cur.a) x.classList.add('good'); }); if (!ok) b.classList.add('bad'); }, 'ABCDEFGH'[i] + '. ' + optPlain(cur.o[i]));
+        finish(ok, false, () => { b.classList.remove('sel'); $$('.opt', el).forEach(x => { if (+x.dataset.i === cur.a) x.classList.add('good'); }); if (!ok) b.classList.add('bad'); }, 'ABCDEFGH'[i] + '. ' + optPlain(cur.o[i]), { i });
       });
     } else if (cur.t === 'multi') {
       $$('.opt', el).forEach(b => b.onclick = () => { if (!el.dataset.done) b.classList.toggle('sel'); });
@@ -581,24 +584,26 @@ function renderQuestion(q, no, opts = {}) {
         if (el.dataset.done) return; el.dataset.done = 1;
         const sel = $$('.opt.sel', el).map(b => +b.dataset.i).sort().join();
         const ok = sel === cur.a.slice().sort().join();
-        finish(ok, false, () => $$('.opt', el).forEach(b => { const i = +b.dataset.i; if (cur.a.includes(i)) b.classList.add('good'); else if (b.classList.contains('sel')) b.classList.add('bad'); b.classList.remove('sel'); }), sel.split(',').filter(x => x !== '').map(i => 'ABCDEFGH'[+i]).join(' + ') || '(nothing)');
+        finish(ok, false, () => $$('.opt', el).forEach(b => { const i = +b.dataset.i; if (cur.a.includes(i)) b.classList.add('good'); else if (b.classList.contains('sel')) b.classList.add('bad'); b.classList.remove('sel'); }), sel.split(',').filter(x => x !== '').map(i => 'ABCDEFGH'[+i]).join(' + ') || '(nothing)', { s: sel.split(',').filter(x => x !== '').map(Number) });
       };
+      el._collect = () => { if (!el.dataset.done && $$('.opt.sel', el).length) $('.chk', el).click(); };
     } else if (cur.t === 'fill') {
       const inp = $('.ans', el);
       const check = () => {
         if (el.dataset.done) return; if (!inp.value.trim()) return;
         el.dataset.done = 1;
         const v = normAns(inp.value); const ok = cur.a.some(a => normAns(a) === v);
-        finish(ok, false, null, inp.value.trim());
+        finish(ok, false, null, inp.value.trim(), { v: inp.value });
       };
       $('.chk', el).onclick = check; inp.onkeydown = e => { if (e.key === 'Enter') check(); };
+      el._collect = check;   // typed but never pressed Check: still counts when the paper is handed in
     } else if (cur.t === 'rubric') {
       const ta = $('.ans-ta', el);
       $('.chk', el).onclick = () => {
         if (el.dataset.done) return;
         const txt = ta.value.trim();
         if (q.id && txt) { const wt = LS.get('wtext', {}); wt[q.id] = txt; LS.set('wtext', wt); }
-        if (opts.deferred) { el.dataset.done = 1; finish(false, false, null, txt || '(written)'); return; }
+        if (opts.deferred) { el.dataset.done = 1; finish(false, false, null, txt || '(written)', { v: txt }); return; }
         showRubricPanel(true, txt);
       };
     }
@@ -606,11 +611,23 @@ function renderQuestion(q, no, opts = {}) {
       if (el.dataset.done) return; el.dataset.done = 1;
       finish(false, true, () => $$('.opt', el).forEach(x => { const i = +x.dataset.i; x.classList.remove('sel'); if (cur.t === 'mcq' ? i === cur.a : (cur.a || []).includes && cur.t === 'multi' && cur.a.includes(i)) x.classList.add('good'); }));
     };
+    if (cur.t === 'rubric') el._collect = () => { if (!el.dataset.done && $('.ans-ta', el).value.trim()) $('.chk', el).click(); };
+    el._replay = raw => {
+      if (!raw || el.dataset.done) return;
+      replaying = true;
+      try {
+        if (raw.dk) $('.dk', el).click();
+        else if (raw.i != null) { const b = $(`.opt[data-i="${raw.i}"]`, el); if (b) b.click(); }
+        else if (raw.s) { raw.s.forEach(i => { const b = $(`.opt[data-i="${i}"]`, el); if (b) b.classList.add('sel'); }); $('.chk', el).click(); }
+        else if (raw.v != null) { const f = $('.ans', el) || $('.ans-ta', el); if (f) { f.value = raw.v; $('.chk', el).click(); } }
+      } finally { replaying = false; }
+    };
     $('.xl', el).onclick = () => el.classList.toggle('xlate');
     const rg = $('.regen', el);
     if (rg) rg.onclick = () => { cur = Object.assign(q.make(), { gen: true, g: q.g }); delete el.dataset.done; draw(); };
   };
   draw();
+  el._cur = () => cur;
   return el;
 }
 function renderQuizList(container, list, opts = {}) {
@@ -637,7 +654,7 @@ function renderQuizList(container, list, opts = {}) {
    ===================================================================== */
 const SAVE_FMT = 1;        // format of the stored data. Bump ONLY when the structure changes, and add SAVE_MIGRATE[old]
 const SAVE_MIGRATE = {};   // { n: data => data } turns format n into n+1 (data = { key: value } without the course prefix)
-const SAVE_KEEP = ['lang', 'gloss', 'budget'];   // device preferences: an import never overwrites them
+const SAVE_KEEP = ['lang', 'gloss', 'budget', 'mock'];   // device preferences and the unfinished mock paper: an import never overwrites them
 const isDeviceKey = k => SAVE_KEEP.includes(k) || k.startsWith('tm:');
 const savePrefix = () => (SITE.course.id || 'site') + ':';
 function saveRead() { const p = savePrefix(), out = {}; try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith(p)) { const n = k.slice(p.length); if (n === '_undo' || n === '_meta') continue; try { out[n] = JSON.parse(localStorage.getItem(k)); } catch (e) {} } } } catch (e) {} return out; }
@@ -1249,11 +1266,21 @@ function renderVocab(page) {
   $$('[data-del]', page).forEach(b => b.onclick = () => { const v2 = LS.get('vocab', {}); delete v2[b.dataset.del]; LS.set('vocab', v2); renderVocab(page); renderSide('vocab'); });
 }
 
-/** default mock-paper split: proportional to each built chapter's question count, at least 1 each */
+/** default mock-paper split: by each chapter's share of past-paper marks (SITE.course.focus pct) when known,
+    otherwise by its number of questions; every chapter that counts gets at least 1 question */
 function mockSplit(n) {
-  const chs = SITE.chapters.filter(c => !c.soon && (SITE.banks[c.id] || []).length);
-  const tot = chs.reduce((a, c) => a + SITE.banks[c.id].length, 0) || 1; const per = {};
-  chs.forEach(c => per[c.id] = Math.max(1, Math.round(n * SITE.banks[c.id].length / tot)));
+  const chs = SITE.chapters.filter(c => !c.soon && (SITE.banks[c.id] || []).some(q => q.t !== 'rubric'));
+  const fw = c => { const f = focusOf(c.id); return f && f.pct > 0 ? f.pct : 0; };
+  const byMarks = chs.some(c => fw(c) > 0);
+  const w = c => byMarks ? fw(c) : SITE.banks[c.id].length;
+  const per = {};
+  if (byMarks) {   // the past-paper bank (focus.bank) keeps its share by question count; the rest goes by marks
+    const pb = (SITE.course.focus || {}).bank, all = chs.reduce((a, c) => a + SITE.banks[c.id].length, 0) || 1;
+    const pc = chs.find(c => c.id === pb && !fw(c));
+    if (pc) { per[pc.id] = Math.max(1, Math.round(n * SITE.banks[pc.id].length / all)); n = Math.max(1, n - per[pc.id]); }
+  }
+  const use = chs.filter(c => w(c) > 0), tot = use.reduce((a, c) => a + w(c), 0) || 1;
+  use.forEach(c => per[c.id] = Math.max(1, Math.round(n * w(c) / tot)));
   return per;
 }
 /* =====================================================================
@@ -1268,36 +1295,57 @@ SITE.mockRender = page => {
   <div class="grid2"><div class="card"><b>${T('Quick paper', '短卷')}</b><br>15 ${T('questions', '题')} · ~25 min<div class="row"><button class="btn pri" data-p="quick">${T('Start', '开始')}</button></div></div>
   <div class="card"><b>${T('Full paper', '整卷')}</b><br>30 ${T('questions', '题')} · ~50 min<div class="row"><button class="btn pri" data-p="full">${T('Start', '开始')}</button></div></div></div>
   ${best ? `<div class="note">${T('Best score so far', '历史最高')}: <b>${best}%</b></div>` : ''}
-  <div id="mockarea"></div>`;
-  $$('[data-p]', page).forEach(b => b.onclick = () => start(plans[b.dataset.p]));
+  <div id="mockresume"></div><div id="mockarea"></div>`;
+  $$('[data-p]', page).forEach(b => b.onclick = () => start(b.dataset.p));
+  /* an unfinished paper is kept in LS 'mock' = { p, t0, qs: [{ id, g? }], ans: { i: raw } } (g = the generated question) */
+  const saved = LS.get('mock', null);
+  if (saved && saved.qs && saved.qs.length && plans[saved.p]) {
+    const n = Object.keys(saved.ans || {}).length, box = $('#mockresume', page);
+    box.innerHTML = `<div class="exam"><b>${T('Unfinished paper', '没交卷的模拟考')}</b> · ${T(`${n}/${saved.qs.length} answered, started ${agoText(saved.t0)}`, `已答 ${n}/${saved.qs.length}，开始于${agoText(saved.t0)}`)}
+      <div class="row"><button class="btn pri" id="mkres">${T('Continue it', '继续做')}</button><button class="btn" id="mkdrop">${T('Discard it', '放弃这份')}</button></div></div>`;
+    $('#mkres', page).onclick = () => { box.innerHTML = ''; start(saved.p, saved); };
+    $('#mkdrop', page).onclick = () => { LS.set('mock', null); box.innerHTML = ''; };
+  }
 
-  function start(plan) {
-    const qs = [];
-    Object.entries(plan.per).forEach(([ch, k]) => {
-      const bank = (SITE.banks[ch] || []).filter(q => q.t !== 'rubric'); const gens = shuffle(bank.filter(q => q.t === 'gen')), fixed = shuffle(bank.filter(q => q.t !== 'gen'));
-      const nGen = gens.length ? Math.min(gens.length, Math.ceil(k / 2)) : 0;
-      gens.slice(0, nGen).forEach(q => qs.push(q)); fixed.slice(0, k - nGen).forEach(q => qs.push(q));
-    });
-    const area = $('#mockarea'); area.innerHTML = '';
+  function start(pk, resume) {
+    const plan = plans[pk];
+    let qs = [], gensMade = {}, oldIdx = {};
+    if (resume) {   // a question removed in a newer version of the page is skipped; saved answers follow their question
+      resume.qs.forEach((x, i) => { const q = SITE.findQ(x.id); if (q) { oldIdx[i] = qs.length; qs.push(q); if (x.g) gensMade[qs.length - 1] = x.g; } });
+    } else {
+      Object.entries(plan.per).forEach(([ch, k]) => {
+        const bank = (SITE.banks[ch] || []).filter(q => q.t !== 'rubric'); const gens = shuffle(bank.filter(q => q.t === 'gen')), fixed = shuffle(bank.filter(q => q.t !== 'gen'));
+        const nGen = gens.length ? Math.min(gens.length, Math.ceil(k / 2)) : 0;
+        gens.slice(0, nGen).forEach(q => qs.push(q)); fixed.slice(0, k - nGen).forEach(q => qs.push(q));
+      });
+    }
+    const area = $('#mockarea'); area.innerHTML = ''; $('#mockresume', page).innerHTML = '';
     $$('[data-p]', page).forEach(b => b.disabled = true);
-    const t0 = Date.now(), results = new Map();
+    const t0 = resume ? resume.t0 : Date.now(), results = new Map(), ans = {};
+    let st = null;
+    const persist = () => { if (st) { st.ans = ans; LS.set('mock', st); } };
     const bar = document.createElement('div'); bar.className = 'qbar'; bar.style.position = 'sticky'; bar.style.top = '60px'; bar.style.zIndex = 5;
     area.appendChild(bar);
     const els = [];
-    qs.forEach((q, i) => { const el = renderQuestion(q, i + 1, { deferred: true, showCh: true, onAnswer: (ok) => { results.set(i, ok); upd(); } }); el.dataset.ch = q.ch; els.push(el); area.appendChild(el); });
+    qs.forEach((q, i) => { const el = renderQuestion(q, i + 1, { deferred: true, showCh: true, cur: gensMade[i], onAnswer: (ok, c, raw) => { results.set(i, ok); if (raw) ans[i] = raw; persist(); upd(); } }); el.dataset.ch = q.ch; els.push(el); area.appendChild(el); });
+    st = { p: pk, t0, qs: qs.map((q, i) => q.t === 'gen' ? { id: q.id, g: els[i]._cur() } : { id: q.id }), ans };
+    if (resume) Object.entries(resume.ans || {}).forEach(([i, raw]) => { const k = oldIdx[i]; if (k != null && els[k]) els[k]._replay(raw); });
+    persist();
     const sub = document.createElement('div'); sub.className = 'row'; sub.style.justifyContent = 'center';
     sub.innerHTML = `<button class="btn pri" style="font-size:16px;padding:10px 26px">${T('Submit paper', '交卷')}</button>`; area.appendChild(sub);
-    let timer = setInterval(upd, 1000), submitted = false;
+    let timer = setInterval(upd, 1000), submitted = false, toldTime = false;
     function upd() {
       if (!document.body.contains(bar)) return clearInterval(timer);
       const sec = Math.floor((Date.now() - t0) / 1000), left = plan.min * 60 - sec;
+      if (left <= 0 && !toldTime && !submitted) { toldTime = true; sub.insertAdjacentHTML('afterbegin', `<div class="warn" style="width:100%">⏱ ${T('Time is up — hand in now, like in the real exam. (Overtime is shown in red.)', '时间到——像真考试一样现在交卷。（超时会显示成红色。）')}</div>`); }
       bar.innerHTML = `<b>${T('Mock exam', '模拟考')}</b><span>${T('Answered', '已答')} ${results.size}/${qs.length}</span><span style="flex:1"></span><span style="font-family:var(--mono);color:${left < 0 ? 'var(--bad)' : 'inherit'}">⏱ ${left < 0 ? '+' : ''}${Math.floor(Math.abs(left) / 60)}:${String(Math.abs(left) % 60).padStart(2, '0')}</span>`;
     }
     upd();
     $('button', sub).onclick = () => {
       if (submitted) return;
+      els.forEach(e => { if (!e.dataset.done && e._collect) e._collect(); });   // typed / selected but never pressed Check
       if (results.size < qs.length && !sub.dataset.warned) { sub.dataset.warned = 1; sub.insertAdjacentHTML('afterbegin', `<div class="warn" style="width:100%">${T(`${qs.length - results.size} question(s) unanswered. Click Submit again to hand in anyway.`, `还有 ${qs.length - results.size} 题没答。再点一次交卷即可强制提交。`)}</div>`); return; }
-      submitted = true; clearInterval(timer); els.forEach(e => e.dataset.done = 1);
+      submitted = true; clearInterval(timer); els.forEach(e => e.dataset.done = 1); LS.set('mock', null);
       els.forEach(e => { if (e._reveal) e._reveal(); else { e.classList.add('wrong'); $('.res', e).innerHTML = `<div class="fb no">${T('Not answered', '未作答')}</div>`; } });
       const by = {}; qs.forEach((q, i) => { const r = by[q.ch] = by[q.ch] || { n: 0, ok: 0 }; r.n++; if (results.get(i)) r.ok++; });
       const total = [...results.values()].filter(Boolean).length, pct = Math.round(total / qs.length * 100);
