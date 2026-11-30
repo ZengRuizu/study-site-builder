@@ -103,7 +103,7 @@
 构建产物必须为完全离线自包含的单个 `.html` 文件（不依赖 CDN 或外部目录文件），支持 `file://` 双击或分享后直接在手机浏览器打开，且在 375px 手机宽度下无页面级横向滚动。
 
 ### 现状
-- [scripts/build.py](../scripts/build.py) 内联所有 CSS/JS（含新增的离线 MathML 渲染器 [addons/math-tex/tex.js](../addons/math-tex/tex.js)），拒绝 `</script` 与外部 `<script>`/`<link>`/`<img>` 标签，并用 `node --check` 校验语法。
+- [scripts/build.py](../scripts/build.py) 内联所有 CSS/JS（含新增的离线 MathML 渲染器 [addons/math-tex/tex.js](../addons/math-tex/tex.js)），把课程文件夹内的本地 `<img src="相对路径">` 内嵌为 `data:` URI，拒绝 `</script`、外部 `<script>`/`<link>` 与远程图片，并用 `node --check` 校验语法。
 - [scripts/verify.py](../scripts/verify.py) 在运行时检查所有页面不存在非 `data:`/`blob:` 的外部资源加载，并在 `375x800` 视口检查折叠与展开 `<details.rv>` 后的 `scrollWidth <= 376`。
 
 ### 差距

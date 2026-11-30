@@ -92,6 +92,11 @@ table.t th{background:var(--panel2);font-weight:650}
 @media (max-width:900px){.vzgrid{grid-template-columns:1fr}}
 @media (max-width:800px){.grid2,.grid3{grid-template-columns:1fr}}
 .pill{display:inline-block;font-size:12px;padding:1px 8px;border-radius:999px;background:var(--accent-soft);color:var(--accent);font-weight:600}
+/* ---------- figures ---------- */
+#page img{max-width:100%;height:auto;border-radius:6px;cursor:zoom-in}
+#page img.paper{display:block;margin:10px auto;background:#fff;border:1px solid var(--line)}
+#imgzoom{position:fixed;inset:0;z-index:1000;background:rgba(0,0,0,.86);overflow:auto;cursor:zoom-out;display:flex;padding:20px}
+#imgzoom img{margin:auto;max-width:none;background:#fff;border-radius:4px}
 /* ---------- code ---------- */
 pre.code{background:var(--code-bg);color:var(--code-ink);border-radius:10px;padding:12px 0;overflow:auto;font-family:var(--mono);font-size:13.5px;line-height:1.55;margin:10px 0}
 pre.code .l{display:block;padding:0 14px 0 0;white-space:pre}
@@ -1039,6 +1044,16 @@ function renderAI(page) {
 function bindBudget(page) { const b = $('#budget', page); if (b) b.onchange = () => { LS.set('budget', Math.max(1, +b.value || 20)); render.keepScroll = true; render(); render.keepScroll = false; }; }
 function renderHome(page) { page.innerHTML = SITE.homeHTML(); mountDynamic(page); bindBudget(page); }
 function renderMock(page) { if (SITE.mockRender) SITE.mockRender(page); else page.innerHTML = `<h1>📝 ${T('Mock exam', '模拟考')}</h1>` + P('The mock exam unlocks after the chapters are added.', '章节上线后开放模拟考。'); }
+
+/* click a figure to see it full size (past-paper scans are often too small to read inline) */
+document.addEventListener('click', e => {
+  const z = $('#imgzoom'); if (z) { z.remove(); return; }
+  const img = e.target.closest && e.target.closest('#page img');
+  if (!img || img.closest('a,button,label')) return;
+  const o = document.createElement('div'); o.id = 'imgzoom'; o.title = T('Click or press Esc to close', '点击或按 Esc 关闭');
+  const big = document.createElement('img'); big.src = img.src; big.alt = img.alt || ''; o.appendChild(big); document.body.appendChild(o);
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { const z = $('#imgzoom'); if (z) z.remove(); } });
 
 document.addEventListener('keydown', e => {
   if (/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) return;

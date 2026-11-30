@@ -89,6 +89,10 @@ Every sheet has Check / Show answer / Clear / 🎲 New data and remembers its la
 
 Rule of thumb: if you would explain it on a whiteboard with a drawing, build the drawing; if a student would understand it by trying, let them try.
 
+## Figures and past-paper images
+
+`<img class="paper" src="figs/q3.png" alt="DFA with states q0–q3">` inside any `html`, question text or explanation. The path is relative to the course folder; `build.py` embeds png/jpg/gif/webp/svg as `data:` URIs (it refuses remote URLs, missing files and paths outside the course folder, and warns above 400 KB — crop to the figure). Every image fits the page width and opens full size on click; `.paper` adds a white background and frame so scans read well in dark mode. Always write `alt`: `verify.py` warns without it and fails on an image that does not load. Prefer a redrawn SVG/widget when the student must interact with the figure, and keep the original next to it for comparison.
+
 ## Questions
 
 ```js
@@ -138,4 +142,4 @@ Tag each past-paper question with its chapter (`c: 'ch3'`), so the banner can li
 
 ## Build
 
-`python3 scripts/build.py <course folder> [--out file.html] [--allow-template]` — requires `version` (`major.minor`), rejects placeholder `course.id` (`'course-id'` / `'site'`) unless `--allow-template`, resolves `"addons/..."` from the repository root, refuses `</script` and external `<script>`/`<link>`/`<img>` tags, runs `node --check` when Node exists, and writes `<course folder>/dist/<output>`.
+`python3 scripts/build.py <course folder> [--out file.html] [--allow-template]` — requires `version` (`major.minor`), rejects placeholder `course.id` (`'course-id'` / `'site'`) unless `--allow-template`, resolves `"addons/..."` from the repository root, embeds local `<img src="relative/path">` files as `data:` URIs, refuses `</script` and external `<script>`/`<link>`/`<img>` tags, runs `node --check` when Node exists, and writes `<course folder>/dist/<output>`.

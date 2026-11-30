@@ -719,6 +719,16 @@ function bindBudget(page) { const b = $('#budget', page); if (b) b.onchange = ()
 function renderHome(page) { page.innerHTML = SITE.homeHTML(); mountDynamic(page); bindBudget(page); }
 function renderMock(page) { if (SITE.mockRender) SITE.mockRender(page); else page.innerHTML = `<h1>📝 ${T('Mock exam', '模拟考')}</h1>` + P('The mock exam unlocks after the chapters are added.', '章节上线后开放模拟考。'); }
 
+/* click a figure to see it full size (past-paper scans are often too small to read inline) */
+document.addEventListener('click', e => {
+  const z = $('#imgzoom'); if (z) { z.remove(); return; }
+  const img = e.target.closest && e.target.closest('#page img');
+  if (!img || img.closest('a,button,label')) return;
+  const o = document.createElement('div'); o.id = 'imgzoom'; o.title = T('Click or press Esc to close', '点击或按 Esc 关闭');
+  const big = document.createElement('img'); big.src = img.src; big.alt = img.alt || ''; o.appendChild(big); document.body.appendChild(o);
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { const z = $('#imgzoom'); if (z) z.remove(); } });
+
 document.addEventListener('keydown', e => {
   if (/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) return;
   if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;

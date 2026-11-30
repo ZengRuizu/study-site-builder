@@ -4,6 +4,7 @@ Run `scripts/verify.py` first (`--prev OLD.html` when updating an existing cours
 - valid `course.id` (not `'course-id'`/`'site'`) and `SITE.version`
 - no JavaScript error or `"Widget error"` on any page, in any configured language mode
 - no external / non-inline runtime assets (`<script src>`, `<link rel=stylesheet>`, non-`data:` `<img>`)
+- every image loads; images without `alt` text are a warning
 - no horizontal scrolling at 375 px (both collapsed and with `<details.rv>` expanded)
 - every question (including inside Mock exam) has the "Don't know" button
 - interactive smoke tests (Don't know recording, Mock exam submit, widget button clicks)

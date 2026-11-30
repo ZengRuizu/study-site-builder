@@ -15,9 +15,15 @@ The course folder must contain manifest.json:
     }
 Versioning rules (bump on every delivery, never reuse a number): references/design.md.
 
+Images: write <img src="figs/q3.png" alt="..."> in a course file with a path relative to the
+course folder (png, jpg, gif, webp, svg); the build embeds the file as a data: URI, so the page
+stays one offline file. Remote image URLs are refused. Keep scans of real past papers in your
+own course folder — never in this repository.
+
 Only the Python standard library is needed. If `node` is installed, the combined
 JavaScript is syntax-checked and the build fails on a syntax error.
 """
+import base64
 import html as html_lib
 import json
 import os
@@ -50,6 +56,40 @@ def resolve_course_file(course, name):
         if os.path.exists(alt):
             return alt
     return None
+
+
+IMG_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif",
+             ".webp": "image/webp", ".svg": "image/svg+xml"}
+IMG_SRC = re.compile(r"""(<img\b[^>]*?\bsrc\s*=\s*)(["'])([^"'<>]+)\2""", re.I)
+IMG_WARN_BYTES = 400_000
+
+
+def inline_images(course, name, code, stats):
+    """Replace <img src="relative/path"> with a data: URI of that file (path relative to the course folder)."""
+    def sub(m):
+        src = m.group(3).strip()
+        if re.match(r"(data:|blob:|#)", src, re.I) or "${" in src:
+            return m.group(0)
+        if re.match(r"([a-z][a-z0-9+.-]*:|//)", src, re.I):
+            sys.exit(f"{name}: <img src=\"{src[:60]}\"> loads from the internet — download it into the course folder "
+                     f"and use a relative path; the build will embed it")
+        path = os.path.normpath(os.path.join(course, src.replace("\\", "/")))
+        try:
+            inside = os.path.commonpath([path, course]) == course
+        except ValueError:   # another drive on Windows
+            inside = False
+        if not inside:
+            sys.exit(f"{name}: image {src!r} is outside the course folder — copy it in")
+        if not os.path.isfile(path):
+            sys.exit(f"{name}: image not found: {src} (paths are relative to the course folder {course})")
+        mime = IMG_TYPES.get(os.path.splitext(path)[1].lower())
+        if not mime:
+            sys.exit(f"{name}: image {src}: use png, jpg, gif, webp or svg")
+        with open(path, "rb") as f:
+            data = f.read()
+        stats.append((src, len(data)))
+        return f"{m.group(1)}{m.group(2)}data:{mime};base64,{base64.b64encode(data).decode('ascii')}{m.group(2)}"
+    return IMG_SRC.sub(sub, code)
 
 
 def main():
@@ -88,11 +128,12 @@ def main():
     blocks = [("engine.js", read(os.path.join(ENGINE, "engine.js")))]
     blocks.append(("version", f"SITE.version = {json.dumps(ver)};"))
     course_codes = []
+    images = []
     for name in man["files"]:
         path = resolve_course_file(course, name)
         if not path:
             sys.exit(f"listed in manifest but missing: {name}")
-        code = read(path)
+        code = inline_images(course, name, read(path), images)
         blocks.append((name, code))
         course_codes.append((name, code))
     blocks.append(("boot.js", read(os.path.join(ENGINE, "boot.js"))))
@@ -128,6 +169,11 @@ def main():
     os.makedirs(os.path.dirname(out) or ".", exist_ok=True)
     with open(out, "w", encoding="utf-8") as f:
         f.write(html)
+    if images:
+        print(f"images: {len(images)} embedded ({sum(n for _, n in images) // 1024:,} KB)")
+        for src, n in images:
+            if n > IMG_WARN_BYTES:
+                print(f"  WARN {src}: {n // 1024:,} KB — crop it to the figure or save it as a smaller PNG/JPG")
     print(f"built: {out} ({len(html.encode('utf-8')):,} bytes)")
 
 

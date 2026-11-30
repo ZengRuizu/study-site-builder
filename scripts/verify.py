@@ -198,7 +198,8 @@ def main():
               const cjk = (txt.match(/[\\u4e00-\\u9fff]/g) || []).length;
               const words = Math.max(latin, Math.round(cjk / 2));
               const merr = page.querySelectorAll('merror').length, codes = page.querySelectorAll('pre.code').length;
-              return { werr, qs, dk, widgets, quizzes, words, badAssets, merr, codes };
+              const imgs = [...page.querySelectorAll('img')], brokenImg = imgs.filter(i => i.complete && !i.naturalWidth).length, noAlt = imgs.filter(i => !(i.getAttribute('alt') || '').trim()).length;
+              return { werr, qs, dk, widgets, quizzes, words, badAssets, merr, codes, brokenImg, noAlt };
             }""")
             name = r or "home"
             if errs:
@@ -208,6 +209,10 @@ def main():
             if info["merr"]:
                 fails.append(f"{name}: {info['merr']} math formula(s) with an unknown TeX command (shown in red)")
             code_pages += 1 if info["codes"] else 0
+            if info["brokenImg"]:
+                fails.append(f"{name}: {info['brokenImg']} image(s) do not load")
+            if info["noAlt"]:
+                warns.append(f"{name}: {info['noAlt']} image(s) without alt text — say what the figure shows (helps search and the AI report)")
             if info["badAssets"]:
                 fails.append(f"{name}: external/non-inline assets break offline single-file: {info['badAssets'][:3]}")
             if info["qs"] != info["dk"]:
@@ -347,7 +352,7 @@ def main():
             rt = sp.evaluate("""async () => {
               const bad = [], canon = x => Array.isArray(x) ? x.map(canon) : x && typeof x === 'object' ? Object.keys(x).sort().reduce((o, k) => (o[k] = canon(x[k]), o), {}) : x;
               const same = (a, b) => JSON.stringify(canon(a)) === JSON.stringify(canon(b)), strip = d => { const o = Object.assign({}, d); delete o.lang; return o; };
-              const ids = SITE.allQs().filter(q => q.t !== 'gen').slice(0, 3).map(q => q.id), now = Date.now();
+              const ids = SITE.allQs().filter(q => q.t !== 'gen').map(q => q.id).concat(['vq-a', 'vq-b', 'vq-c']).slice(0, 3), now = Date.now();
               LS.set('stats', Object.fromEntries(ids.map((id, i) => [id, { c: i, w: 1, h: '01', t: now - i, g: 'B. “quoted” 中文' }])));
               LS.set('wrong', ids.slice(0, 1)); LS.set('done', { 'x/s1': 1 }); LS.set('wtext', { t1: 'line 1\\nline 2 ✓ 中文' }); LS.set('wrec', { 'k:1': { n: 1, last: 2, of: 3, bp: 66, t: now } }); LS.set('lang', 'both');
               const before = saveRead(), e = await saveExport();
