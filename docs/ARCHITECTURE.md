@@ -29,6 +29,7 @@
 - **跨学科扩展与示例覆盖**：
   - [addons/cs-algorithms/sortviz.js](../addons/cs-algorithms/sortviz.js) 与 [addons/cs-algorithms/sheets.js](../addons/cs-algorithms/sheets.js) 提供排序可视化与 7 种答题纸；
   - [addons/math-tex/tex.js](../addons/math-tex/tex.js) 提供离线 TeX-to-MathML 公式渲染（`M()`/`MD()`）；
+  - [addons/cs-theory/automata.js](../addons/cs-theory/automata.js) 提供有限自动机（DFA/NFA/ε-NFA）纯函数核心、自动布局 SVG 状态图、`faRun`/`faQuiz`/`faSubset` 组件与出题生成器；
   - [examples/demo-sorting/](../examples/demo-sorting) 与 [examples/demo-general/](../examples/demo-general) 分别覆盖编程算法与微积分/通用推理场景（包含 `secantViz` 互动 SVG 演示、`.otree`、`.vcards`、`textCloze` 与 `rubric` 自评）；
   - [scripts/verify.py](../scripts/verify.py) 统计页面词数（同时识别英文词与中文汉字数）并对纯文字或超长无组件小节输出 `WARN`，对 `"Widget error"` 及交互点击报错输出 `FAIL`。
 

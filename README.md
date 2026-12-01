@@ -49,7 +49,7 @@ The honest trade-off: it needs an AI agent that can run code (≈30–90 minutes
 </tr>
 </table>
 
-Also in every site: 12+ exercise types (MCQ, multi-select, fill-in, self-graded rubric answers, drag-to-bucket, code cloze, text cloze, true/false sprint, flashcards), offline TeX math (`addons/math-tex/`), configurable syntax highlighting (`cpp`/`python`/`js`/`java`/`sql`/`plain`), collapsed refreshers, a vocabulary list, a per-chapter test of new questions, and a timed mock exam.
+Also in every site: 12+ exercise types (MCQ, multi-select, fill-in, self-graded rubric answers, drag-to-bucket, code cloze, text cloze, true/false sprint, flashcards), offline TeX math (`addons/math-tex/`), finite automata with auto-drawn diagrams (`addons/cs-theory/`), past-paper figures cut from the PDF and embedded (`scripts/pdf_figs.py`), configurable syntax highlighting (`cpp`/`python`/`js`/`java`/`sql`/`plain`), collapsed refreshers, a vocabulary list, a per-chapter test of new questions, and a timed mock exam.
 
 ## Quick start
 
@@ -122,7 +122,7 @@ engine/             the runtime that is inlined into every site
 scripts/            build.py · verify.py (quality gate)
 references/         authoring API · pedagogy rules · quality checklist · storage/version rules
 templates/course/   discipline-neutral starting point for a new course
-addons/             optional packs (cs-algorithms: visualizer & answer sheets · math-tex: offline TeX math)
+addons/             optional packs (cs-algorithms: visualizer & answer sheets · math-tex: offline TeX math · cs-theory: finite automata)
 examples/           demo-sorting (CS) · demo-general (Calculus & quantitative reasoning)
 tests/              Node engine unit tests · Python CLI tests
 docs/               the built demo (GitHub Pages) + architecture & design audit (ARCHITECTURE.md) + screenshots

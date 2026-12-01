@@ -231,3 +231,27 @@ test('mockSplit: by question count, or by past-paper marks (past-paper bank keep
   assert.ok(per.b > per.a, 'chapter with more marks gets more questions');
   assert.equal(per.a + per.b, 8);
 });
+
+test('cs-theory automata: DFA run, ε-closure, subset construction, generators', async () => {
+  const { createRequire } = await import('node:module');
+  const FA = createRequire(import.meta.url)(path.join(ROOT, 'addons/cs-theory/automata.js'));
+  const D = FA.def('tD', { start: 'q0', accept: ['q2'], edges: 'q0 a q1; q0 b q0; q1 a q1; q1 b q2; q2 a q1; q2 b q0' });   // ends in "ab"
+  assert.equal(D.kind, 'DFA'); assert.ok(D.complete);
+  for (const [w, ok] of [['ab', true], ['aab', true], ['aba', false], ['', false], ['bab', true]]) assert.equal(FA.accepts(D, w), ok, w);
+  assert.equal(FA.trace(D, 'ab'), '(q0, ab) ⊢ (q1, b) ⊢ (q2, ε)');
+  const N = FA.def('tN', { start: '0', accept: ['3'], edges: '0 ε 1; 0 eps 2; 1 a 1; 1 b 3; 2 b 2; 2 a 3' });   // a*b | b*a
+  assert.equal(N.kind, 'ε-NFA');
+  assert.deepEqual(FA.close(N, ['0']), ['0', '1', '2']);
+  const rows = FA.subset(N);
+  assert.equal(rows.length, 7);
+  assert.deepEqual(rows[0].to, { a: ['1', '3'], b: ['2', '3'] });
+  const Dn = FA.toDFA(N);
+  assert.ok(Dn.isDFA && Dn.complete);
+  for (const w of ['', 'a', 'b', 'ab', 'ba', 'aab', 'bba', 'abab', 'aaaab']) assert.equal(FA.accepts(Dn, w), FA.accepts(N, w), w);
+  for (let i = 0; i < 50; i++) { const w = FA.randWord(D, { accept: false }); assert.equal(FA.accepts(D, w), false); }
+  const g = FA.genAccept('tD')(); assert.equal(g.a, FA.accepts(D, g.q[0].match(/<code>(.*?)<\/code>/)[1]) ? 0 : 1);
+  assert.ok(FA.genClosure('tN')().a.includes('0, 1, 2'));
+  assert.ok(FA.svg(N).startsWith('<svg') && (FA.svg(N).match(/<circle/g) || []).length === 5);
+  assert.throws(() => FA.def('tX', { start: 'q0', accept: ['q9'], edges: 'q0 a q1' }), /q9/);
+  assert.throws(() => FA.def('tY', { start: 'q0', edges: 'q0 a' }), /from symbols to/);
+});

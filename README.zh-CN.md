@@ -49,7 +49,7 @@
 </tr>
 </table>
 
-每个网站还包括：12 多种练习（单选、多选、填空、评分要点自评简答、拖拽归类、代码填空、文本完形填空、判断速刷、记忆卡）、离线数学公式（`addons/math-tex/`）、多语言代码高亮（`cpp`/`python`/`js`/`java`/`sql`/`plain`）、折叠背景知识回顾、生词本、每章一套全新题目的章节测试，以及计时模拟考。
+每个网站还包括：12 多种练习（单选、多选、填空、评分要点自评简答、拖拽归类、代码填空、文本完形填空、判断速刷、记忆卡）、离线数学公式（`addons/math-tex/`）、自动画状态图的有限自动机（`addons/cs-theory/`）、从 PDF 自动截取并内嵌的考卷原图（`scripts/pdf_figs.py`）、多语言代码高亮（`cpp`/`python`/`js`/`java`/`sql`/`plain`）、折叠背景知识回顾、生词本、每章一套全新题目的章节测试，以及计时模拟考。
 
 ## 快速开始
 
@@ -122,7 +122,7 @@ engine/             内联进每个网站的运行时
 scripts/            build.py · verify.py（质量门禁）
 references/         编写 API · 教学设计规则 · 质量清单 · 存储与版本规则
 templates/course/   通用学科新课程起点模板
-addons/             可选组件包（cs-algorithms：排序可视化/答题纸 · math-tex：离线数学公式）
+addons/             可选组件包（cs-algorithms：排序可视化/答题纸 · math-tex：离线数学公式 · cs-theory：有限自动机）
 examples/           demo-sorting（CS 示例）· demo-general（微积分与定量推理示例）
 tests/              Node 引擎单元测试 · Python 构建与 CLI 测试
 docs/               构建好的示例（GitHub Pages）+ 架构与设计核对（ARCHITECTURE.md）+ 截图

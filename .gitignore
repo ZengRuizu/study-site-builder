@@ -5,6 +5,8 @@ dist/
 *.ppt
 *.pptx
 *.key
+# figures cut from past papers / slides (scripts/pdf_figs.py) — keep them in your own course folder
+figs/
 # tooling
 __pycache__/
 *.pyc

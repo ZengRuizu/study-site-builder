@@ -111,6 +111,32 @@ class BuildAndVerifyCLITests(unittest.TestCase):
             self.assertIn("internet", build("https://example.com/q.png").stderr)
             self.assertIn("outside", build("../q.png").stderr)
 
+    def test_pdf_figs_finds_vector_drawing_and_crops(self):
+        try:
+            import pymupdf as pm
+        except ImportError:
+            self.skipTest("PyMuPDF not installed")
+        with tempfile.TemporaryDirectory() as tmp:
+            pdf = os.path.join(tmp, "paper.pdf")
+            doc = pm.open()
+            p = doc.new_page()
+            p.insert_text((50, 60), "Question 3. Consider the DFA below.", fontsize=11)
+            for x in (120, 260):
+                p.draw_circle((x, 160), 22)
+            p.draw_line((142, 160), (238, 160))
+            p.insert_text((112, 164), "q0", fontsize=10)
+            p.insert_text((252, 164), "q1", fontsize=10)
+            doc.save(pdf)
+            script = os.path.join(ROOT, "scripts", "pdf_figs.py")
+            res = subprocess.run([sys.executable, script, "find", pdf, "--out", os.path.join(tmp, "figs")], capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertIn("drawing", res.stdout)
+            self.assertTrue(os.path.exists(os.path.join(tmp, "figs", "paper-p1-1.png")))
+            out = os.path.join(tmp, "figs", "q3.png")
+            res = subprocess.run([sys.executable, script, "crop", pdf, "1", "0.1", "0.1", "0.6", "0.3", "--out", out], capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertTrue(os.path.getsize(out) > 0)
+
     def test_verify_prev_catches_positional_id_drift(self):
         with tempfile.TemporaryDirectory() as tmp:
             cdir = os.path.join(tmp, "drift")

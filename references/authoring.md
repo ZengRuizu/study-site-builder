@@ -51,6 +51,9 @@ CSS classes ready to use inside widgets: `.w` (frame), `.wt` (title), `.row` (bu
 
 AI hand-over: `#/ai` builds a Markdown report from the stored history (`aiReport()`). Optional `SITE.course.ai = '…'` replaces the default instructions to the AI. Give widget records a readable name: `wRec(key, got, total, label)` and register custom widget-key prefixes in `SITE.wKinds[prefix] = 'label'`.
 
+### Automata add-on (`addons/cs-theory/automata.js`)
+`FA.def('M1', { start: 'q0', accept: ['q2'], edges: 'q0 a q1; q1 b q2; …' })` once, then `W('faRun', { fa: 'M1' })` (step through a word), `W('faQuiz', { fa: 'M1' })` (accepted or rejected?), `W('faSubset', { fa: 'N1' })` (NFA → DFA table), and generators `FA.genAccept / genStep / genClosure('M1')` for the bank. The diagram is drawn automatically (or from `pos` to match the paper). Details: `addons/cs-theory/README.md`.
+
 ### Offline math add-on (`addons/math-tex/tex.js`)
 Include `"addons/math-tex/tex.js"` in `manifest.json` `files` to use `M(tex)` (inline MathML) and `MD(tex)` (display MathML) across any section, card, refresher, or question.
 
@@ -91,7 +94,7 @@ Rule of thumb: if you would explain it on a whiteboard with a drawing, build the
 
 ## Figures and past-paper images
 
-`<img class="paper" src="figs/q3.png" alt="DFA with states q0–q3">` inside any `html`, question text or explanation. The path is relative to the course folder; `build.py` embeds png/jpg/gif/webp/svg as `data:` URIs (it refuses remote URLs, missing files and paths outside the course folder, and warns above 400 KB — crop to the figure). Every image fits the page width and opens full size on click; `.paper` adds a white background and frame so scans read well in dark mode. Always write `alt`: `verify.py` warns without it and fails on an image that does not load. Prefer a redrawn SVG/widget when the student must interact with the figure, and keep the original next to it for comparison.
+Cut figures out of a PDF with `python3 scripts/pdf_figs.py find PAPER.pdf --out figs/` (or `page` + `crop` for scans; needs `pip install pymupdf`). Then `<img class="paper" src="figs/q3.png" alt="DFA with states q0–q3">` inside any `html`, question text or explanation. The path is relative to the course folder; `build.py` embeds png/jpg/gif/webp/svg as `data:` URIs (it refuses remote URLs, missing files and paths outside the course folder, and warns above 400 KB — crop to the figure). Every image fits the page width and opens full size on click; `.paper` adds a white background and frame so scans read well in dark mode. Always write `alt`: `verify.py` warns without it and fails on an image that does not load. Prefer a redrawn SVG/widget when the student must interact with the figure, and keep the original next to it for comparison.
 
 ## Questions
 

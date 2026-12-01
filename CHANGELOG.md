@@ -2,6 +2,10 @@
 
 All notable changes to the skill. Dates are YYYY-MM-DD.
 
+## 2026-12-01
+- **`addons/cs-theory/`** (new): finite automata — define a DFA / NFA / ε-NFA once with `FA.def`, the state diagram is drawn automatically (or laid out like the paper with `pos`); `faRun` steps through a word with the current states and edges highlighted and the exam-style trace; `faQuiz` accepted-or-rejected drill; `faSubset` NFA → DFA table to fill in; generators `FA.genAccept` / `genStep` / `genClosure` for the bank and mock exam. Pure core tested in Node.
+- **`scripts/pdf_figs.py`** (new, needs PyMuPDF): `find` cuts every embedded picture and vector drawing (with its labels) out of a PDF as PNG; `page` renders a page with a coordinate grid; `crop` cuts a region — so figures from past papers no longer have to be screenshotted by hand. `.gitignore` ignores `figs/`.
+
 ## 2026-11-30
 - **Mock exam**: an unfinished paper survives leaving the page (same questions, including generated ones, and the answers given so far — “Continue it” / “Discard it”); answers typed or selected but never checked are collected at hand-in instead of counting as unanswered; without `SITE.course.mock` the paper is split by past-paper marks (`focus` pct) when known; a notice when time is up.
 - **Written answers (`rubric`)**: tick the marking points to get a score (pass mark `pass`, default 0.75; below it the question goes to the mistake bank); “📋 Copy for AI marking” builds a marking prompt; the AI report lists the latest written answers with their self-scores. Formulas from `addons/math-tex` keep their TeX source, so copied text shows `$…$` instead of run-together letters.
