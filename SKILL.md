@@ -22,7 +22,7 @@ Tools needed: Python 3, Node (for `node --check`, optional), Playwright + Chromi
 ## 1. Ask before building (one round, short)
 
 Ask only what changes the build. Typical set:
-- Exam date/time and exact scope (which chapters/topics). Which question formats appear (MCQ, short answer, code tracing, writing code)? If unknown, cover all.
+- Exam date/time (→ `SITE.course.examDate`, drives the 📅 Today list on the home page) and exact scope (which chapters/topics). Which question formats appear (MCQ, short answer, code tracing, writing code)? If unknown, cover all.
 - Sources: slides only, or also past papers / lab sheets / tutorial answers?
 - Language mode default: English, 中文, or both (all three are always available via the toggle).
 - Delivery: chapter by chapter (default) or all at once; where to save (a subfolder of the course folder).

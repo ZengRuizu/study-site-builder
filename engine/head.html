@@ -92,6 +92,12 @@ table.t th{background:var(--panel2);font-weight:650}
 @media (max-width:900px){.vzgrid{grid-template-columns:1fr}}
 @media (max-width:800px){.grid2,.grid3{grid-template-columns:1fr}}
 .pill{display:inline-block;font-size:12px;padding:1px 8px;border-radius:999px;background:var(--accent-soft);color:var(--accent);font-weight:600}
+/* ---------- today ---------- */
+.today{border-left:4px solid var(--accent)}
+.today ul.todo{list-style:none;margin:8px 0 4px;padding:0}
+.today ul.todo li{display:flex;gap:8px;padding:3px 0}
+.today ul.todo li>span{color:var(--accent);font-weight:700;width:1.1em}
+.today ul.todo li.ok a{color:var(--muted);text-decoration:line-through}
 /* ---------- figures ---------- */
 #page img{max-width:100%;height:auto;border-radius:6px;cursor:zoom-in}
 #page img.paper{display:block;margin:10px auto;background:#fff;border:1px solid var(--line)}

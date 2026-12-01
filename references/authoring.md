@@ -133,6 +133,10 @@ SITE.course.focus = {
 ```
 Tag each past-paper question with its chapter (`c: 'ch3'`), so the banner can list it. `QZ(bank, groups, title, tag)` filters a bank by that tag anywhere. Base `pct` on marks, then adjust for how fast a topic is learned (procedures like tracing earn the most marks per hour), and say plainly which sections earned 0 marks in the papers.
 
+## 📅 Today (daily to-do list)
+
+`SITE.course.examDate = 'YYYY-MM-DD'` (the student can also set or change it on the home page; stored per browser). The home page then shows a short list for today: the next unfinished sections in course order (`skip` sections left out, `low` last; within 3 days of the exam only `must`/`core` when `focus.sec` is set), as many as spreads the rest over the days left — the last day before the exam is kept for review — capped at 6; the list is fixed for the day and ticks itself off as sections are marked done. Below it: the mistake bank, chapters scored under 60% in the last mock (for 3 days), a timed mock in the last 3 days (or once every section is done), and hours for today from the `focus` budget. On exam day: no new material. The 🤖 AI report states the days left.
+
 ## Glossary and refreshers
 
 - `SITE.GLOSS['word or phrase'] = '中文'` — lower case; phrases match before single words; matching is whole-word and skips code.

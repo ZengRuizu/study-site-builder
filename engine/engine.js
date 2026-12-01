@@ -364,7 +364,7 @@ function renderQuizList(container, list, opts = {}) {
    ===================================================================== */
 const SAVE_FMT = 1;        // format of the stored data. Bump ONLY when the structure changes, and add SAVE_MIGRATE[old]
 const SAVE_MIGRATE = {};   // { n: data => data } turns format n into n+1 (data = { key: value } without the course prefix)
-const SAVE_KEEP = ['lang', 'gloss', 'budget', 'mock'];   // device preferences and the unfinished mock paper: an import never overwrites them
+const SAVE_KEEP = ['lang', 'gloss', 'budget', 'mock', 'examdate', 'today'];   // device preferences, the unfinished mock paper and today's list: an import never overwrites them
 const isDeviceKey = k => SAVE_KEEP.includes(k) || k.startsWith('tm:');
 const savePrefix = () => (SITE.course.id || 'site') + ':';
 function saveRead() { const p = savePrefix(), out = {}; try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith(p)) { const n = k.slice(p.length); if (n === '_undo' || n === '_meta') continue; try { out[n] = JSON.parse(localStorage.getItem(k)); } catch (e) {} } } } catch (e) {} return out; }
@@ -645,6 +645,7 @@ function aiReport() {
   const tally = qs => { const o = { n: qs.length, tried: 0, mastered: 0, review: 0, c: 0, w: 0 }; qs.forEach(q => { const r = S[q.id]; if (!r || !(r.c + r.w)) return; o.tried++; o.c += r.c; o.w += r.w; qMastered(r) ? o.mastered++ : o.review++; }); return o; };
   const L = [];
   L.push(`# Study handoff — ${C.title ? C.title[0] : 'study site'}`);
+  if (examDate()) L.push(`Exam date: ${examDate()} (${daysLeft(examDate())} day(s) left)`);
   L.push(`Generated ${now.toLocaleString()} · site id \`${C.id || 'site'}\`${SITE.version ? ' · page version v' + SITE.version : ''} · hours the student says are left: ${typeof focusBudget === 'function' ? focusBudget() : '?'}`);
   L.push('', '## Instructions for the AI tutor', C.ai ? C.ai : `You are taking over as this student's tutor. The data below was exported from their interactive study page (they cannot see it laid out like this). Using it:
 1. Find the weakest topics, weighted by how many exam marks each is worth (see "Exam focus").
@@ -716,7 +717,7 @@ function renderAI(page) {
   };
 }
 function bindBudget(page) { const b = $('#budget', page); if (b) b.onchange = () => { LS.set('budget', Math.max(1, +b.value || 20)); render.keepScroll = true; render(); render.keepScroll = false; }; }
-function renderHome(page) { page.innerHTML = SITE.homeHTML(); mountDynamic(page); bindBudget(page); }
+function renderHome(page) { page.innerHTML = SITE.homeHTML(); mountDynamic(page); bindBudget(page); bindToday(page); }
 function renderMock(page) { if (SITE.mockRender) SITE.mockRender(page); else page.innerHTML = `<h1>📝 ${T('Mock exam', '模拟考')}</h1>` + P('The mock exam unlocks after the chapters are added.', '章节上线后开放模拟考。'); }
 
 /* click a figure to see it full size (past-paper scans are often too small to read inline) */
@@ -1078,6 +1079,7 @@ SITE.mockRender = page => {
       const by = {}; qs.forEach((q, i) => { const r = by[q.ch] = by[q.ch] || { n: 0, ok: 0 }; r.n++; if (results.get(i)) r.ok++; });
       const total = [...results.values()].filter(Boolean).length, pct = Math.round(total / qs.length * 100);
       if (best === null || pct > best) LS.set('mockbest', pct);
+      LS.set('mocklast', { t: Date.now(), pct, weak: Object.entries(by).filter(([, r]) => r.ok / r.n < 0.6).map(([ch]) => ch) });
       const mins = Math.round((Date.now() - t0) / 60000);
       const sum = document.createElement('div'); sum.className = 'card';
       sum.innerHTML = `<h2 style="margin-top:0">${T('Result', '成绩')}: ${total} / ${qs.length} (${pct}%)</h2><p>${T('Time used', '用时')}: ${mins} min</p>
@@ -1093,6 +1095,62 @@ SITE.mockRender = page => {
 
 
 /* =====================================================================
+   📅 TODAY — a short to-do list from the exam date, the plan (focus), the mistake bank and the last mock.
+   SITE.course.examDate = 'YYYY-MM-DD' (the student can change it on the home page).
+   ===================================================================== */
+const dayKey = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+function examDate() { const v = String(LS.get('examdate', '') || SITE.course.examDate || ''); return /^\d{4}-\d\d-\d\d$/.test(v.slice(0, 10)) ? v.slice(0, 10) : ''; }
+function daysLeft(ds, from = new Date()) { const [y, m, d] = ds.split('-').map(Number); return Math.round((new Date(y, m - 1, d) - new Date(from.getFullYear(), from.getMonth(), from.getDate())) / 864e5); }
+/** sections still to study, in course order (prerequisites first); 'skip' left out, 'low' last; near the exam only must/core */
+function studyQueue(days) {
+  const d = done(), out = [], later = [];
+  SITE.chapters.forEach(ch => { if (ch.soon) return; const f = focusOf(ch.id);
+    (ch.sections || []).forEach(s => { const k = sectionKey(ch, s), pr = f && f.sec && f.sec[s.id];
+      if (d[k] || pr === 'skip') return;
+      if (days <= 3 && f && f.sec && pr !== 'must' && pr !== 'core') return;
+      (pr === 'low' ? later : out).push(k); }); });
+  return out.concat(later);
+}
+/** today's tasks: [{ key?, href, en, zh, done }] (pure apart from LS; the list of sections is fixed for the day) */
+function todayTasks(now = new Date()) {
+  const ex = examDate(); if (!ex) return null;
+  const days = daysLeft(ex, now), tasks = []; if (days < 0) return { days, tasks };
+  const nW = LS.get('wrong', []).length, last = LS.get('mocklast', null), d = done(), today = dayKey(now);
+  let T0 = LS.get('today', null);
+  if (!T0 || T0.d !== today) {
+    const q = studyQueue(days), studyDays = days >= 2 ? days - 1 : 1;   // keep the last day before the exam for review
+    const n = days === 0 ? 0 : Math.min(6, Math.max(1, Math.ceil(q.length / studyDays)));
+    T0 = { d: today, secs: q.slice(0, n) }; LS.set('today', T0);
+  }
+  T0.secs.forEach(k => { const [cid, sid] = k.split('/'), ch = SITE.chapters.find(c => c.id === cid), s = ch && (ch.sections || []).find(x => x.id === sid); if (!s) return;
+    const f = focusOf(cid), pr = f && f.sec && f.sec[sid];
+    tasks.push({ key: k, href: '#/' + k, en: `${ch.num} · ${s.t[0]}${pr === 'must' ? ' ★' : ''}`, zh: `${ch.num} · ${s.t[1]}${pr === 'must' ? ' ★' : ''}`, done: !!d[k] }); });
+  if (nW) tasks.push({ href: '#/mistakes', en: `Redo ${Math.min(nW, 15)} question(s) in the mistake bank`, zh: `重做错题本里的 ${Math.min(nW, 15)} 道题`, done: false });
+  if (last && last.weak && last.weak.length && now - last.t < 3 * 864e5) last.weak.slice(0, 2).forEach(cid => { const ch = SITE.chapters.find(c => c.id === cid); if (!ch || !ch.sections || !ch.sections.length) return;
+    tasks.push({ href: '#/' + sectionKey(ch, ch.sections[ch.sections.length - 1]), en: `Last mock: ${ch.num} ${ch.t[0]} was weak — redo its 🎲 questions`, zh: `上次模考 ${ch.num} ${ch.t[1]} 偏弱——重刷这一章的 🎲 题`, done: false }); });
+  const mockToday = last && dayKey(new Date(last.t)) === today, allDone = !studyQueue(99).length;
+  if (days >= 1 && (days <= 3 || allDone) && !(last && now - last.t < 864e5 && !mockToday)) tasks.push({ href: '#/mock', en: 'Take a timed mock exam, then read every wrong answer', zh: '做一套计时模拟考，然后看完每道错题', done: !!mockToday });
+  return { days, tasks };
+}
+function todayHTML() {
+  const ex = examDate(), input = `<input class="in" id="examdate" type="date" value="${ex}" style="padding:3px 8px">`;
+  if (!ex) return `<div class="card today"><b>📅 ${T('Today', '今日任务')}</b> — ${T('set your exam date to get a daily to-do list:', '设置考试日期，就会每天给你一份待办：')} ${input}</div>`;
+  const R = todayTasks(), [y, m, d] = ex.split('-');
+  const when = T(`${d}/${m}/${y}`, `${y} 年 ${+m} 月 ${+d} 日`);
+  if (R.days < 0) return `<div class="card today"><b>📅 ${T('The exam date has passed', '考试日期已过')}</b> (${when}) — ${T('next exam?', '下一场考试？')} ${input}</div>`;
+  const hrs = SITE.course.focus ? Math.round(focusBudget() / Math.max(1, R.days) * 2) / 2 : 0;
+  let h = `<div class="card today"><div class="row" style="justify-content:space-between;margin:0"><b style="font-size:17px">📅 ${R.days === 0 ? T('Exam today', '今天考试') : T(`Today — ${R.days} day${R.days > 1 ? 's' : ''} to the exam`, `今日任务——距离考试还有 ${R.days} 天`)}</b><span style="font-size:13px;color:var(--muted)">${when} ${input}</span></div>`;
+  if (R.days === 0) h += P('No new material today. Skim the ★ must-do sections and your mistake bank, check the exam time and room, eat and sleep.', '今天不学新内容。快速过一遍 ★ 必做小节和错题本，确认考试时间和考场，吃好睡好。');
+  if (hrs && R.days > 0) h += `<div style="font-size:14px;color:var(--muted)">${T(`About ${hrs} h today (your ${focusBudget()} h left ÷ ${R.days} days).`, `今天约 ${hrs} 小时（剩余 ${focusBudget()} 小时 ÷ ${R.days} 天）。`)}</div>`;
+  if (R.tasks.length) h += `<ul class="todo">${R.tasks.map(t => `<li class="${t.done ? 'ok' : ''}"><span>${t.done ? '✓' : '○'}</span><a href="${t.href}">${T(esc(t.en), esc(t.zh))}</a></li>`).join('')}</ul>`;
+  else if (R.days > 0) h += P('Every section is done. Keep the mistake bank empty and take a mock exam every day or two.', '所有小节都学完了。保持错题本清空，每一两天做一套模拟考。');
+  const left = studyQueue(R.days).length;
+  if (R.days > 0 && left) h += `<div style="font-size:13px;color:var(--muted)">${T(`${left} section(s) still to study before the exam.`, `考前还有 ${left} 个小节没学。`)}</div>`;
+  return h + `</div>`;
+}
+function bindToday(page) { const i = $('#examdate', page); if (i) i.onchange = () => { LS.set('examdate', i.value || ''); LS.set('today', null); render.keepScroll = true; render(); render.keepScroll = false; }; }
+
+/* =====================================================================
    HOME PAGE — driven by SITE.course (see templates/course/course.js)
    ===================================================================== */
 SITE.homeHTML = () => {
@@ -1106,6 +1164,7 @@ SITE.homeHTML = () => {
   let h = (SITE.saveNewer ? BOX('warn', `This browser’s progress was written by a newer version (v${esc(SITE.saveNewer.site || '?')}). Open the newest file.`, `这个浏览器里的进度是更新的版本（v${esc(SITE.saveNewer.site || '?')}）写入的。请打开最新的文件。`) : '')
     + (fresh ? BOX('note', 'First time in this browser? If you already studied with this page in another browser or on another device (or updated the file in Firefox), bring your progress here: <a href="#/save">💾 Save & load</a>. (Chromium browsers keep progress across updated files automatically.)', '第一次在这个浏览器打开？如果你在别的浏览器或设备上用过这个网页（或在 Firefox 里打开了新版文件），可以把进度搬过来：<a href="#/save">💾 存档与读档</a>。（Chromium 内核浏览器打开新版本会自动继承进度。）') : '')
     + `<div class="hero"><h1>${T(t[0], t[1])}</h1><div>${T('Interactive notes, visualizers and ' + nQ + ' practice questions built from the lecture slides.', '根据课件制作的交互式笔记、可视化工具和 ' + nQ + ' 道练习题。')}</div></div>
+  ${todayHTML()}
   <div class="card"><b>${T('How to use this page', '怎么用这个网页')}</b>${L([
     ['Switch language top-right: <b>EN</b> (exam language), <b>中文</b>, or <b>双语</b> (both). In EN, tap a dotted word for its Chinese meaning; it is saved to the <b>📒 vocabulary list</b>.', '右上角切换语言：<b>EN</b>（考试语言）、<b>中文</b>、<b>双语</b>。EN 模式下点带虚线的词看中文，会自动存进 <b>📒 生词本</b>。'],
     ['Each section = picture & hands-on widget → short notes → “Check yourself” questions. Do the questions; reading alone will not stick.', '每节 = 图和交互 → 简短笔记 → “自测”题。一定要做题，光看记不住。'],

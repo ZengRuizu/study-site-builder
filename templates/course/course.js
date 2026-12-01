@@ -3,6 +3,7 @@ SITE.course = {
   id: 'course-id',                 // storage namespace (letters/digits/-). NEVER change it after students start using the page
   savePrefix: 'COURSE',            // start of save-file names (💾 Save & load)
   lang: 'zh',                      // default language mode: 'en' | 'zh' | 'both'
+  // examDate: '2026-12-07',       // exam day: the home page shows a 📅 Today list (the student can change the date)
   // langs: ['en', 'zh', 'both'],  // optional: restrict to ['zh'] or ['en'] for single-language sites
   codeLang: 'plain',               // code highlighting: 'cpp' | 'python' | 'js' | 'java' | 'sql' | 'plain' (not set = 'cpp')
   title: ['COURSE Review — Chapters 1–N', 'COURSE 复习 —— 第 1–N 章'],

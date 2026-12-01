@@ -249,6 +249,13 @@ def main():
                   }
                 }
               }
+              // 📅 Today: with an exam date 5 days away the home page lists tasks; the date input works
+              if (typeof dayKey === 'function') { const keep = [LS.get('examdate', null), LS.get('today', null)], d = new Date(); d.setDate(d.getDate() + 5);
+                LS.set('examdate', dayKey(d)); LS.set('today', null); location.hash = '#/mistakes'; await new Promise(r => setTimeout(r, 80)); location.hash = '#/'; await new Promise(r => setTimeout(r, 150));
+                if (!document.querySelector('#page .today')) bad.push('home: no 📅 Today card');
+                else if (!document.querySelector('#page #examdate')) bad.push('home: Today card has no exam-date input');
+                else if (studyQueue(99).length && !document.querySelectorAll('#page .today li').length) bad.push('home: Today lists no task although sections are left');
+                LS.set('examdate', keep[0]); LS.set('today', keep[1]); }
               // written answer: compare → tick marking points → record; a low score must land in the mistake bank
               const rq = SITE.allQs().find(q => q.t === 'rubric' && q.rubric && q.rubric.length && q.g !== 'final');
               if (rq) {
@@ -282,7 +289,7 @@ def main():
                 const texts = qsNow().map(q => q.querySelector('.qtext').textContent);
                 location.hash = '#/'; await new Promise(r => setTimeout(r, 120)); location.hash = '#/mock'; await new Promise(r => setTimeout(r, 150));
                 const res = document.querySelector('#mkres');
-                if (mQs > 0 && !res) bad.push('unfinished mock exam was not offered after leaving the page');
+                if (mQs > 0 && !res && SAVE_KEEP.includes('mock')) bad.push('unfinished mock exam was not offered after leaving the page');
                 if (res) {
                   res.click(); await new Promise(r => setTimeout(r, 150));
                   if (JSON.stringify(qsNow().map(q => q.querySelector('.qtext').textContent)) !== JSON.stringify(texts)) bad.push('resumed mock exam shows different questions');
