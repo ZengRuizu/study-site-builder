@@ -696,7 +696,7 @@ function renderQuizList(container, list, opts = {}) {
    ===================================================================== */
 const SAVE_FMT = 1;        // format of the stored data. Bump ONLY when the structure changes, and add SAVE_MIGRATE[old]
 const SAVE_MIGRATE = {};   // { n: data => data } turns format n into n+1 (data = { key: value } without the course prefix)
-const SAVE_KEEP = ['lang', 'gloss', 'budget', 'mock', 'examdate', 'today'];   // device preferences, the unfinished mock paper and today's list: an import never overwrites them
+const SAVE_KEEP = ['lang', 'gloss', 'budget', 'budgetset', 'mock', 'examdate', 'today'];   // device preferences, the unfinished mock paper and today's list: an import never overwrites them
 const isDeviceKey = k => SAVE_KEEP.includes(k) || k.startsWith('tm:');
 const savePrefix = () => (SITE.course.id || 'site') + ':';
 function saveRead() { const p = savePrefix(), out = {}; try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith(p)) { const n = k.slice(p.length); if (n === '_undo' || n === '_meta') continue; try { out[n] = JSON.parse(localStorage.getItem(k)); } catch (e) {} } } } catch (e) {} return out; }
@@ -876,7 +876,18 @@ function flatSections() { const out = []; SITE.chapters.forEach(ch => (ch.sectio
 /* ---- exam focus: SITE.course.focus = { budget: hours, chapters: { chId: { pct, stars, marks, exam, do, skip, sec: { s1: 'must'|'core'|'low'|'skip' } } } } ---- */
 const PRIO = { must: ['★ Must do', '★ 必做'], core: ['Important', '重点'], low: ['Skim', '略看'], skip: ['Skip for this exam', '本次考试可跳过'] };
 function focusOf(chId) { const F = SITE.course.focus; return F && F.chapters && F.chapters[chId]; }
-function focusBudget() { const F = SITE.course.focus || {}; return +LS.get('budget', F.budget || 20) || 20; }
+/** hours left before the exam. With an exam date it counts down by itself: the number the student entered (or the course
+ *  default) is remembered with the day it was set, and each day that passes uses up an even share of it. */
+function focusBudget() {
+  const F = SITE.course.focus || {}, base = +LS.get('budget', F.budget || 20) || 20, ex = examDate();
+  if (!ex) return base;
+  let a = LS.get('budgetset', null);
+  if (!a || !a.d || !(a.h > 0)) { a = { h: base, d: dayKey() }; LS.set('budgetset', a); }
+  const [y, m, d] = a.d.split('-').map(Number), at = daysLeft(ex, new Date(y, m - 1, d)), now = daysLeft(ex);
+  if (at <= 0 || now >= at) return a.h;
+  return Math.max(0, Math.round(a.h * Math.max(0, now) / at * 2) / 2);
+}
+function setBudget(h) { LS.set('budget', h); LS.set('budgetset', { h, d: dayKey() }); }
 function focusHours(f) { const h = f.pct * focusBudget() / 100; return h < 1 ? Math.round(h * 60) + ' min' : (Math.round(h * 2) / 2) + ' h'; }
 function stars(n) { return '★★★★★'.slice(0, n) + '☆☆☆☆☆'.slice(0, 5 - n); }
 function focusBanner(ch, s, first) {
@@ -897,7 +908,7 @@ function focusTable() {
     return `<tr><td><a href="#/${c.sections && c.sections[0] ? sectionKey(c, c.sections[0]) : ''}">${c.num} ${T(c.t[0], c.t[1])}</a></td><td>${f.avg != null ? f.avg : ''}</td><td><span class="stars">${stars(f.stars)}</span></td><td><div class="fbar"><i style="width:${f.pct}%"></i></div>${f.pct}%</td><td><b>${focusHours(f)}</b></td></tr>`; }).join('');
   const extra = (F.extra || []).map(x => `<tr><td>${T(x.t[0], x.t[1])}</td><td></td><td></td><td><div class="fbar"><i style="width:${x.pct}%"></i></div>${x.pct}%</td><td><b>${focusHours(x)}</b></td></tr>`).join('');
   return `<h2>${T(F.title ? F.title[0] : 'Where to spend your time', F.title ? F.title[1] : '时间该花在哪里')}</h2>${F.note ? P(F.note[0], F.note[1]) : ''}
-    <div class="row">${T('Hours I have left before the exam', '考前我还剩')} <input class="in" id="budget" type="number" min="1" max="200" step="1" value="${focusBudget()}" style="width:5em"> ${T('hours', '小时')}</div>
+    <div class="row">${T('Hours I have left before the exam', '考前我还剩')} <input class="in" id="budget" type="number" min="0" max="200" step="0.5" value="${focusBudget()}" style="width:5em"> ${T('hours', '小时')}${examDate() ? ` <span style="font-size:13px;color:var(--muted)">${T('— goes down by itself as the days pass; correct it any time', '——会随天数自动减少，随时可以改')}</span>` : ''}</div>
     <div style="overflow-x:auto"><table class="t"><tr><th>${T('Chapter', '章节')}</th><th>${T('Avg marks /' + (SITE.course.focus.outOf || 100), '平均分值 /' + (SITE.course.focus.outOf || 100))}</th><th>${T('Priority', '优先级')}</th><th>${T('Share of time', '时间占比')}</th><th>${T('Hours', '时长')}</th></tr>${rows}${extra}</table></div>`;
 }
 function renderSide(curKey) {
@@ -1048,7 +1059,7 @@ function renderAI(page) {
     catch (e) { $('details', page).open = true; ta.focus(); ta.select(); msg.innerHTML = `<span class="tag-no">${T('Automatic copy was blocked — the text is selected below, press Ctrl+C.', '浏览器拦截了自动复制——下面的文字已全选，按 Ctrl+C。')}</span>`; }
   };
 }
-function bindBudget(page) { const b = $('#budget', page); if (b) b.onchange = () => { LS.set('budget', Math.max(1, +b.value || 20)); render.keepScroll = true; render(); render.keepScroll = false; }; }
+function bindBudget(page) { const b = $('#budget', page); if (b) b.onchange = () => { setBudget(Math.max(1, +b.value || 20)); render.keepScroll = true; render(); render.keepScroll = false; }; }
 function renderHome(page) { page.innerHTML = SITE.homeHTML(); mountDynamic(page); bindBudget(page); bindToday(page); }
 function renderMock(page) { if (SITE.mockRender) SITE.mockRender(page); else page.innerHTML = `<h1>📝 ${T('Mock exam', '模拟考')}</h1>` + P('The mock exam unlocks after the chapters are added.', '章节上线后开放模拟考。'); }
 
@@ -1480,7 +1491,7 @@ function todayHTML() {
   if (R.days > 0 && left) h += `<div style="font-size:13px;color:var(--muted)">${T(`${left} section(s) still to study before the exam.`, `考前还有 ${left} 个小节没学。`)}</div>`;
   return h + `</div>`;
 }
-function bindToday(page) { const i = $('#examdate', page); if (i) i.onchange = () => { LS.set('examdate', i.value || ''); LS.set('today', null); render.keepScroll = true; render(); render.keepScroll = false; }; }
+function bindToday(page) { const i = $('#examdate', page); if (i) i.onchange = () => { const h = focusBudget(); LS.set('examdate', i.value || ''); LS.set('today', null); if (i.value) setBudget(Math.max(1, h)); render.keepScroll = true; render(); render.keepScroll = false; }; }
 
 /* =====================================================================
    HOME PAGE — driven by SITE.course (see templates/course/course.js)
