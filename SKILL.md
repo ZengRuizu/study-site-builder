@@ -23,7 +23,7 @@ Tools needed: Python 3, Node (for `node --check`, optional), Playwright + Chromi
 
 Ask only what changes the build. Typical set:
 - Exam date/time (→ `SITE.course.examDate`, drives the 📅 Today list on the home page) and exact scope (which chapters/topics). Which question formats appear (MCQ, short answer, code tracing, writing code)? If unknown, cover all.
-- Sources: slides only, or also past papers / lab sheets / tutorial answers?
+- Sources: slides only, or also past papers / lab sheets / tutorial answers? **Did the lecturer say anything about the exam** (revision lecture, announcement, what is in or out, format, allowed materials)? Ask for it word for word.
 - Language mode default: English, 中文, or both (all three are always available via the toggle).
 - Delivery: chapter by chapter (default) or all at once; where to save (a subfolder of the course folder).
 - Anything they already find hard.
@@ -31,6 +31,8 @@ If the student is not there to answer, take sensible defaults, write them at the
 
 ## 2. Read the slides properly
 
+- **The lecturer's own exam briefing outranks everything else** — past-paper patterns, the textbook and your own judgement. Topics they said are not examined become `skip` (still reachable, clearly labelled); topics they stressed become `must` even if past papers gave them few marks; a stated format (number of questions, sections, marks, open/closed book) is the format of the mock exam. When the briefing and the past papers disagree, follow the briefing and tell the student. A briefing that arrives after the site is built is a reason to update `focus` and deliver a new version.
+- **Write your findings down** in `<course folder>/notes/` as you read: `sources.md` (every file, its pages, what it covers), `briefing.md` (the lecturer's words, with where and when they were said), `conventions.md` (lecturer conventions, slide errors, assumed knowledge), `blueprint.md` (past-paper analysis and marks per chapter). The next session — or a helper agent — continues from these notes instead of re-reading everything. They are course material: never copy them into this repository.
 - Extract text AND look at every page as an image. Many slides are diagrams, code screenshots or tables with no text layer; text extraction alone misses them.
 - Record **the lecturer's conventions** — they override textbooks: algorithm variants (e.g. selection sort moves the largest to the end), counting rules (e.g. "a loop from a to b runs b−a+1 times"), notation, naming, exact definitions and lists ("7 key issues"). Questions must follow them.
 - Record **slide errors** (wrong output, code that would not compile, an algorithm that loops forever on duplicates). Teach the correct version and add a "⚠️ the slide says X; actually Y; in the exam, follow your lecturer" box.
@@ -43,6 +45,15 @@ If the student is not there to answer, take sensible defaults, write them at the
 ## 3. Plan, then build chapter by chapter
 
 Per chapter: list sections (follow the slide order, merge tiny ones, split huge ones), for each section choose the visual/interactive treatment and the question groups. Share the plan in a few lines, then build. Deliver after each chapter so the student can start studying and redirect early.
+
+**Big courses — work in stages and try one chapter first.** When a course has more than about 6 chapters, more than about 150 slides, or several past papers, never build everything in one go:
+1. **Blueprint** — read all sources, write `notes/`, and show the student a short plan: chapters with their share of marks and hours (`focus`), sections per chapter, which add-ons and custom widgets, what will be skipped and why. Wait for an OK if the student is there.
+2. **Pilot chapter** — build the chapter worth the most marks completely (every requirement below, `verify.py` PASS, screenshots looked at) and deliver it as the first version. Ask the student to study with it for 20 minutes and say what to change. Fix the pattern now, while it is cheap — not after ten chapters copy it.
+3. **The rest** — the remaining chapters; when time is short, in order of marks rather than slide order, each delivery a new version with stable question ids.
+4. **Past papers and mock** — the past-paper section, the mock-exam split, a last review of `focus` against the briefing.
+With 3 days or less to the exam: build the high-mark chapters well and leave low-mark chapters out (say so) rather than building everything thin.
+
+**Splitting the work between helper agents.** One coordinator owns `manifest.json`, `course.js`, `glossary.js`, `refreshers.js`, `decks.js` and `notes/`; each helper writes only its own chapter file(s) (`chN.js`, its widgets and its bank), reads `notes/` and the pilot chapter first so every chapter looks and teaches the same way, and runs the build and `verify.py` on the whole course before handing back. The coordinator re-runs the gate itself and checks at least 5 answers per chapter against the sources — a helper's “PASS” is not evidence.
 
 Optional add-ons live in `addons/` (e.g. `addons/cs-algorithms/` for sorting visualizers/simulators/answer sheets, `addons/math-tex/` for offline `M(tex)`/`MD(tex)` math formulas, `addons/cs-theory/` for finite automata — auto-drawn state diagrams, step-by-step runs, accept/reject drills, ε-closure and subset construction). List them first in `manifest.json` `files` as `"addons/..."` (resolved from the repository root even when your course lives outside the repo).
 
@@ -93,7 +104,7 @@ python3 scripts/verify.py <course folder>/dist/<output>.html --shots /tmp/shots
 # updating a course that was delivered before: also compare with the last delivered page, so no question id changed meaning
 python3 scripts/verify.py <course folder>/dist/<new>.html --prev <last delivered>.html
 ```
-`verify.py` must print `RESULT: PASS`. Then look at the screenshots of the sections you changed (desktop and phone) — a layout that passes the script can still be ugly or confusing. Fix WARN lines unless there is a reason. Also click through one quiz in each language mode. The manual checklist is in `references/quality.md`.
+`verify.py` must print `RESULT: PASS` — it also fails a page that tries to reach the internet. Treat its WARN lines about missing explanations (`e`) and English-only text in 中文 mode as defects: fix them before delivery. Then look at the screenshots of the sections you changed (desktop and phone) — a layout that passes the script can still be ugly or confusing. Fix WARN lines unless there is a reason. Also click through one quiz in each language mode. The manual checklist is in `references/quality.md`.
 
 ## 6. Deliver
 

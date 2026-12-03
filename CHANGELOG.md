@@ -2,6 +2,11 @@
 
 All notable changes to the skill. Dates are YYYY-MM-DD.
 
+## 2026-12-03
+- **SKILL.md**: the lecturer's exam briefing outranks past papers and your own judgement (ask for it; it decides `skip` / `must` and the mock format); findings are written to `<course folder>/notes/` so later sessions and helper agents continue from them; big courses are built in stages — blueprint, a pilot chapter the student tries, then the rest by marks; rules for splitting chapters between helper agents.
+- **`verify.py`**: fails on any network request while the page is used (requests are blocked and listed); warns on questions without an explanation and on English-only text in 中文 mode (per question, and per visible paragraph/heading of each section).
+- Demo course: the 14 questions without an explanation now have one.
+
 ## 2026-12-01
 - **📅 Today** on the home page: with `SITE.course.examDate` (or a date the student sets), a daily list of the next sections to study — spread over the days left, skipping `skip` sections and keeping the last day for review — plus the mistake bank, weak chapters from the last mock, a mock exam near the end, and hours for today. With an exam date, “hours left” counts down by itself as the days pass (re-entering it restarts the count). `verify.py` checks it; it also no longer reports a missing mock-resume on pages built before that feature.
 - **`addons/cs-theory/`** (new): finite automata — define a DFA / NFA / ε-NFA once with `FA.def`, the state diagram is drawn automatically (or laid out like the paper with `pos`); `faRun` steps through a word with the current states and edges highlighted and the exam-style trace; `faQuiz` accepted-or-rejected drill; `faSubset` NFA → DFA table to fill in; generators `FA.genAccept` / `genStep` / `genClosure` for the bank and mock exam. Pure core tested in Node.

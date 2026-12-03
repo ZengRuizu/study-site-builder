@@ -11,6 +11,7 @@ What it checks (exit code 1 if any FAIL):
   FAIL  course.id missing/placeholder ('course-id'/'site' unless --allow-template) or missing SITE.version
   FAIL  JavaScript errors or Widget errors on any page, in any configured language mode
   FAIL  external / non-inline runtime assets (<script src>, <link rel=stylesheet>, non-data <img>, etc.)
+  FAIL  any network request while the page is used (fetch, XHR, fonts, images …) — the page must work offline
   FAIL  horizontal scrolling at phone width (375 px) on any page (collapsed or expanded <details.rv>)
   FAIL  question-bank problems: bad answer index, empty fill/rubric answer, duplicate ids,
         a random generator that throws or returns an invalid question
@@ -24,11 +25,15 @@ What it checks (exit code 1 if any FAIL):
   WARN  a section with no widget AND no quiz (text only)
   WARN  a text-heavy section (> 450 words) with no widget
   WARN  generated random questions whose options repeat
+  WARN  questions without an explanation (e)
+  WARN  questions whose Chinese is missing or just a copy of the English, and sections that are still
+        mostly English in 中文 mode (when the course offers 中文)
 With --shots DIR it also saves a desktop and a phone screenshot of every page for visual review.
 """
 import json
 import os
 import pathlib
+import re
 import sys
 
 if hasattr(sys.stdout, 'reconfigure'):   # Windows consoles default to a legacy code page
@@ -65,6 +70,12 @@ def launch(p):
     sys.exit(f"No browser found for the check. Install Chrome or Edge, or run: python -m playwright install chromium\n({last})")
 
 
+def watch_network(page, log):
+    """Record and block every request that would leave the computer (the page must be fully offline)."""
+    page.on("request", lambda r: log.append(r.url) if not re.match(r"^(file|data|blob|about|chrome|devtools):", r.url) else None)
+    page.route(re.compile(r"^(https?|wss?|ftp)://"), lambda route: route.abort())
+
+
 def arg_value(args, flag):
     if flag not in args:
         return None
@@ -91,8 +102,9 @@ def main():
     with sync_playwright() as p:
         b = launch(p)
         pg = b.new_page(viewport={"width": 1280, "height": 900})
-        errs = []
+        errs, net = [], []
         pg.on("pageerror", lambda e: errs.append(str(e)))
+        watch_network(pg, net)
         pg.goto(url)
         pg.wait_for_timeout(400)
         if errs:
@@ -106,8 +118,16 @@ def main():
           const cid = SITE.course && SITE.course.id;
           if (!cid || cid === 'site') bad.push('course.id missing or default "site"');
           if (!SITE.version) bad.push('SITE.version is missing');
+          const langs = typeof allowedLangs === 'function' ? allowedLangs() : ['en', 'both', 'zh'], wantZh = langs.includes('zh') || langs.includes('both');
+          const noE = new Set(), noZh = new Set();
+          const strip = s => String(s == null ? '' : s).replace(/<[^>]+>/g, ' ').replace(/&[#a-z0-9]+;/gi, ' ');
+          const engOnly = s => (strip(s).match(/[a-z]{2,}/gi) || []).length >= 3 && !/[\u4e00-\u9fff]/.test(strip(s));   // a phrase, not a name like Classname.cpp or Big-O
+          const zhMissing = x => Array.isArray(x) ? x.length < 2 || !strip(x[1]).trim() || (x[1] === x[0] && engOnly(x[0])) : engOnly(x);
           const chk = (q, id) => {
             if (!q.q || q.q.length !== 2) bad.push(id + ': question text must be [en, zh]');
+            const ex = Array.isArray(q.e) ? q.e[0] : q.e;
+            if (q.t !== 'rubric' && !strip(ex).trim()) noE.add(id);
+            if (wantZh && (zhMissing(q.q) || (q.e && zhMissing(q.e)) || (q.model && zhMissing(q.model)) || (q.o || []).some(o => Array.isArray(o) && zhMissing(o)))) noZh.add(id);
             if (q.t === 'mcq') { if (!(q.a >= 0 && q.a < q.o.length)) bad.push(id + ': answer index out of range'); }
             else if (q.t === 'multi') { if (!Array.isArray(q.a) || !q.a.every(i => i >= 0 && i < q.o.length)) bad.push(id + ': bad multi answer'); }
             else if (q.t === 'fill') { if (!q.a || !q.a.length || !String(q.a[0]).trim()) bad.push(id + ': empty fill answer'); }
@@ -147,8 +167,7 @@ def main():
               else Object.keys(f.sec || {}).forEach(k => { if (!ch.sections.some(x => x.id === k)) fw.push(id + ': focus.sec names unknown section ' + k); }); });
           }
           const qSnap = SITE.allQs().map(q => ({ id: q.id, q0: norm(q.q && q.q[0]), auto: !!q._autoId }));
-          const langs = typeof allowedLangs === 'function' ? allowedLangs() : ['en', 'both', 'zh'];
-          return { cid, fixed, gens, bad: [...new Set(bad)], genWarn: [...new Set(gw)], dupIds: ids.length - new Set(ids).size, dups: [...new Set(dups)], finals, built, fw, qSnap, langs };
+          return { cid, fixed, gens, bad: [...new Set(bad)], genWarn: [...new Set(gw)], dupIds: ids.length - new Set(ids).size, dups: [...new Set(dups)], finals, built, fw, qSnap, langs, noE: [...noE], noZh: [...noZh] };
         }""")
         if bank["cid"] == "course-id" and not allow_template:
             fails.append("bank: course.id is still template placeholder 'course-id'")
@@ -164,6 +183,10 @@ def main():
         warns += [f"focus: {x}" for x in bank["fw"]]
         if bank["genWarn"]:
             warns.append(f"generators with repeated options: {bank['genWarn']}")
+        if bank["noE"]:
+            warns.append(f"{len(bank['noE'])} question(s) without an explanation (e) — say why the answer is right and the tempting option wrong: {bank['noE'][:8]}")
+        if bank["noZh"]:
+            warns.append(f"{len(bank['noZh'])} question(s) with English-only text where 中文 is expected (question, options, explanation or model answer): {bank['noZh'][:8]}")
 
         # ---- optional previous-build positional ID stability check ----
         if prev_path:
@@ -332,11 +355,19 @@ def main():
                 has_werr = pg.evaluate("[...document.querySelectorAll('#page .warn')].some(x => x.textContent.includes('Widget error'))")
                 if has_werr:
                     fails.append(f"language mode {lang} on {r or 'home'}: Widget error")
+                if lang == "zh" and "/" in r:   # 中文 mode: visible paragraphs, list items, question stems and headings that are still English only (options are checked per question; code is skipped)
+                    zh = pg.evaluate("""() => [...document.querySelectorAll('#page p, #page li, #page .qtext, #page h2, #page h3')]
+                      .filter(e => e.offsetParent !== null && !e.closest('pre, code, .mono, svg, .code, .wmount'))
+                      .map(e => { const c = e.cloneNode(true); c.querySelectorAll('pre, code, .mono, .code, .en').forEach(x => x.remove()); return c.textContent; })
+                      .filter(t => (t.match(/[A-Za-z]{2,}/g) || []).length >= 6 && (t.match(/[;=(){}<>]/g) || []).length < 3 && !/[一-鿿]/.test(t)).map(t => t.trim().slice(0, 50))""")
+                    if zh:
+                        warns.append(f"{r}: {len(zh)} paragraph(s)/question(s) still English-only in 中文 mode, e.g. {zh[0]!r} — fill in the zh half of the [en, zh] pair")
             if errs:
                 fails.append(f"language mode {lang}: JS errors {errs[:2]}")
 
         # ---- phone width (collapsed and with details.rv expanded) ----
         m = b.new_page(viewport={"width": 375, "height": 800})
+        watch_network(m, net)
         m.goto(url)
         m.wait_for_timeout(300)
         for r in routes:
@@ -419,6 +450,8 @@ def main():
             fails += [f"save: {x}" for x in rt]
         b.close()
 
+    if net:
+        fails.insert(0, f"network: the page tried to load {len(set(net))} address(es) from the internet (it must work offline): {sorted(set(net))[:3]}")
     print(json.dumps({"pages": len(routes), "fixed_questions": bank["fixed"], "generators": bank["gens"],
                       "chapter_test_questions": bank["finals"]}, ensure_ascii=False))
     for w in warns:
