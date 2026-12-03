@@ -37,7 +37,7 @@ FA.make = spec => {
   const isDFA = !hasEps && Object.values(delta).every(v => v.length === 1);
   const complete = isDFA && states.every(s => A.every(a => delta[faKey(s, a)]));
   return { _fa: 1, name: spec.name || '', states, alpha: A, start: String(spec.start), accept, delta, edges: list, hasEps, isDFA, complete,
-    pos: spec.pos || null, kind: isDFA ? 'DFA' : hasEps ? 'ε-NFA' : 'NFA' };
+    pos: spec.pos || null, kind: isDFA ? 'DFA' : hasEps ? FA.EPS + '-NFA' : 'NFA' };
 };
 FA.def = (name, spec) => (FA.defs[name] = FA.make(Object.assign({ name }, spec)));
 FA.get = x => { if (typeof x === 'string') { if (!FA.defs[x]) throw new Error(`FA "${x}" is not defined — FA.def('${x}', {...}) first`); return FA.defs[x]; } return FA.make(x); };
@@ -58,7 +58,7 @@ FA.split = (M, w) => {
   w = String(w == null ? '' : w).trim(); if (w === '' || faIsEps(w)) return [];
   return M.alpha.every(a => a.length === 1) ? [...w.replace(/\s+/g, '')] : w.split(/\s+/);
 };
-FA.word = (M, syms) => syms.length ? (M.alpha.every(a => a.length === 1) ? syms.join('') : syms.join(' ')) : 'ε';
+FA.word = (M, syms) => syms.length ? (M.alpha.every(a => a.length === 1) ? syms.join('') : syms.join(' ')) : FA.EPS;
 /** steps[0] = start (after ε-closure); steps[i] = after reading the i-th symbol. bad = first symbol not in the alphabet */
 FA.run = (M, w) => {
   const syms = FA.split(M, w), first = FA.close(M, [M.start]), steps = [{ i: 0, read: null, moved: [M.start], set: first }];
@@ -183,14 +183,14 @@ FA.genStep = (name, opt = {}) => () => {
   const what = M.isDFA ? faSay('which state is it in', '它在哪个状态') : faSay('which set of states is it in', '它所在的状态集合是什么');
   return { t: 'fill', q: faSay(`${nm} starts and reads <code>${faX(w)}</code>. Afterwards, ${what[0]}? (states separated by commas; ∅ if none)`, `${nm} 从起始状态读入 <code>${faX(w)}</code>，读完后${what[1]}？（状态用逗号隔开；没有就写 ∅）`),
     html: opt.html != null ? opt.html : FA.svg(M, { max: 520 }), a: faSetAnswers(R.set), ph: M.isDFA ? M.states[0] : M.states.slice(0, 2).join(', '),
-    e: faSay(`<code>${faX(FA.trace(M, w))}</code>${M.hasEps ? ' — take the ε-closure after every step, and at the start.' : ''}`, `<code>${faX(FA.trace(M, w))}</code>${M.hasEps ? '——开始时和每一步之后都要取 ε-闭包。' : ''}`) };
+    e: faSay(`<code>${faX(FA.trace(M, w))}</code>${M.hasEps ? ' — take the ${FA.EPS}-closure after every step, and at the start.' : ''}`, `<code>${faX(FA.trace(M, w))}</code>${M.hasEps ? '——开始时和每一步之后都要取 ${FA.EPS}-闭包。' : ''}`) };
 };
 FA.genClosure = (name, opt = {}) => () => {
   const M = FA.get(name), cand = M.states.filter(s => FA.close(M, [s]).length > 1), s = (cand.length ? cand : M.states)[Math.floor(Math.random() * (cand.length || M.states.length))];
   const c = FA.close(M, [s]), path = c.filter(x => x !== s);
-  return { t: 'fill', q: faSay(`In ${M.name || 'M'}, what is ε-closure(${faX(s)})? (states separated by commas)`, `在 ${M.name || 'M'} 中，ε-closure(${faX(s)}) 是什么？（状态用逗号隔开）`),
+  return { t: 'fill', q: faSay(`In ${M.name || 'M'}, what is ${FA.EPS}-closure(${faX(s)})? (states separated by commas)`, `在 ${M.name || 'M'} 中，${FA.EPS}-closure(${faX(s)}) 是什么？（状态用逗号隔开）`),
     html: opt.html != null ? opt.html : FA.svg(M, { max: 520 }), a: faSetAnswers(c), ph: M.states.slice(0, 2).join(', '),
-    e: faSay(`${FA.fmt(c)}: the state itself${path.length ? ', plus ' + path.join(', ') + ', reachable by ε-moves only' : ' — it has no ε-moves'}.`, `${FA.fmt(c)}：状态本身${path.length ? '，加上只走 ε 就能到的 ' + path.join('、') : '——它没有 ε 转移'}。`) };
+    e: faSay(`${FA.fmt(c)}: the state itself${path.length ? ', plus ' + path.join(', ') + ', reachable by ${FA.EPS}-moves only' : ' — it has no ${FA.EPS}-moves'}.`, `${FA.fmt(c)}：状态本身${path.length ? '，加上只走 ${FA.EPS} 就能到的 ' + path.join('、') : '——它没有 ${FA.EPS} 转移'}。`) };
 };
 
 /* ---------- widgets ---------- */
@@ -219,10 +219,10 @@ if (typeof SITE !== 'undefined' && SITE.widgets) {
       stepPlayer(ctl, R.steps, (st, i) => {
         const prev = i ? R.steps[i - 1].set : [];
         pic.innerHTML = FA.svg(M, { hl: st.set, hlEdges: i ? M.edges.filter(e => e[1] === st.read && prev.includes(e[0])) : [] });
-        tape.innerHTML = R.syms.length ? R.syms.map((a, k) => `<span class="${k < i - 1 ? 'done' : k === i - 1 ? 'cur' : ''}">${faX(a)}</span>`).join('') : `<span>ε</span>`;
-        let m = i === 0 ? (M.hasEps ? T(`Start: ε-closure({${faX(M.start)}}) = <b>${FA.fmt(st.set)}</b>`, `开始：ε-closure({${faX(M.start)}}) = <b>${FA.fmt(st.set)}</b>`) : T(`Start in <b>${faX(M.start)}</b>`, `从 <b>${faX(M.start)}</b> 开始`))
+        tape.innerHTML = R.syms.length ? R.syms.map((a, k) => `<span class="${k < i - 1 ? 'done' : k === i - 1 ? 'cur' : ''}">${faX(a)}</span>`).join('') : `<span>${FA.EPS}</span>`;
+        let m = i === 0 ? (M.hasEps ? T(`Start: ${FA.EPS}-closure({${faX(M.start)}}) = <b>${FA.fmt(st.set)}</b>`, `开始：${FA.EPS}-closure({${faX(M.start)}}) = <b>${FA.fmt(st.set)}</b>`) : T(`Start in <b>${faX(M.start)}</b>`, `从 <b>${faX(M.start)}</b> 开始`))
           : T(`Read <b>${faX(st.read)}</b>: `, `读入 <b>${faX(st.read)}</b>：`) + (M.isDFA ? `δ(${faX(prev[0] || '—')}, ${faX(st.read)}) = <b>${st.set[0] ? faX(st.set[0]) : '—'}</b>`
-            : `δ(${FA.fmt(prev)}, ${faX(st.read)}) = ${FA.fmt(st.moved)}${M.hasEps ? `, ε-closure → <b>${FA.fmt(st.set)}</b>` : ''}`);
+            : `δ(${FA.fmt(prev)}, ${faX(st.read)}) = ${FA.fmt(st.moved)}${M.hasEps ? `, ${FA.EPS}-closure → <b>${FA.fmt(st.set)}</b>` : ''}`);
         if (i && !st.set.length) m += ` — ${T('no transition: the machine is stuck', '没有转移：机器卡住了')}`;
         if (i === R.steps.length - 1) m += `<br>${R.accepted ? `<span class="tag-ok">✓ ${T('Accepted', '接受')}</span> ${T('— ends in an accept state.', '——停在接受态。')}` : `<span class="tag-no">✗ ${T('Rejected', '拒绝')}</span> ${st.set.length ? T('— no accept state at the end.', '——结束时不在接受态。') : ''}`}`;
         msg.innerHTML = m;
@@ -267,7 +267,7 @@ if (typeof SITE !== 'undefined' && SITE.widgets) {
     const parse = s => { s = String(s).trim(); if (/^(∅|\{\s*\}|empty|none|phi|null|-)$/i.test(s)) return []; return FA.ord(M, s.replace(/[{}()\[\]]/g, ' ').split(/[\s,;]+/).filter(Boolean)); };
     const bad = s => { const p = String(s).replace(/[{}()\[\]]/g, ' ').split(/[\s,;]+/).filter(Boolean); return p.some(x => !M.states.includes(x)); };
     el.innerHTML = `<div class="w"><div class="wt">🧮 ${arg.title ? T(arg.title[0], arg.title[1]) : T(`Subset construction: ${faName(M)} → DFA`, `子集构造：${faName(M)} → DFA`)}</div>${faCap(M)}${FA.svg(M, { max: 560 })}
-      ${P(`Each row is one DFA state (a set of ${faName(M)}'s states). Fill in where it goes on each symbol${M.hasEps ? ' — move, then take the ε-closure' : ''}, and tick the accepting rows. Write sets like <code>${faX(M.states.slice(0, 2).join(', '))}</code>; ∅ for the empty set.`, `每一行是一个 DFA 状态（${faName(M)} 的状态集合）。填出它读每个符号后去哪里${M.hasEps ? '——先走一步，再取 ε-闭包' : ''}，并勾出接受状态。集合写成 <code>${faX(M.states.slice(0, 2).join(', '))}</code>；空集写 ∅。`)}
+      ${P(`Each row is one DFA state (a set of ${faName(M)}'s states). Fill in where it goes on each symbol${M.hasEps ? ' — move, then take the ${FA.EPS}-closure' : ''}, and tick the accepting rows. Write sets like <code>${faX(M.states.slice(0, 2).join(', '))}</code>; ∅ for the empty set.`, `每一行是一个 DFA 状态（${faName(M)} 的状态集合）。填出它读每个符号后去哪里${M.hasEps ? '——先走一步，再取 ${FA.EPS}-闭包' : ''}，并勾出接受状态。集合写成 <code>${faX(M.states.slice(0, 2).join(', '))}</code>；空集写 ∅。`)}
       <table class="t fa-tbl"><tr><th>${T('DFA state', 'DFA 状态')}</th>${M.alpha.map(a => `<th>${faX(a)}</th>`).join('')}<th>${T('accept?', '接受？')}</th></tr>
       ${rows.map((r, i) => `<tr><td class="mono">${i === 0 ? '→ ' : ''}${faX(FA.fmt(r.set))}</td>${M.alpha.map(a => `<td data-r="${i}" data-a="${attr(a)}"><input class="in"></td>`).join('')}<td data-r="${i}" data-acc="1"><input type="checkbox"></td></tr>`).join('')}</table>
       <div class="row"><button class="btn sm pri fa-chk">${T('Check', '检查')}</button><button class="btn sm fa-show">${T('Show answer', '看答案')}</button><span class="fa-sc"></span> ${wRecHTML(key)}</div><div class="fa-res"></div></div>`;

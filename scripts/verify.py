@@ -389,7 +389,7 @@ def main():
             sp.wait_for_timeout(300)
             rt = sp.evaluate("""async () => {
               const bad = [], canon = x => Array.isArray(x) ? x.map(canon) : x && typeof x === 'object' ? Object.keys(x).sort().reduce((o, k) => (o[k] = canon(x[k]), o), {}) : x;
-              const same = (a, b) => JSON.stringify(canon(a)) === JSON.stringify(canon(b)), strip = d => { const o = Object.assign({}, d); delete o.lang; return o; };
+              const same = (a, b) => JSON.stringify(canon(a)) === JSON.stringify(canon(b)), strip = d => { const o = Object.assign({}, d); (typeof SAVE_KEEP !== 'undefined' ? SAVE_KEEP : ['lang']).forEach(k => delete o[k]); return o; };   // device keys (lang, today, budgetset …) are never imported by design
               const ids = SITE.allQs().filter(q => q.t !== 'gen').map(q => q.id).concat(['vq-a', 'vq-b', 'vq-c']).slice(0, 3), now = Date.now();
               LS.set('stats', Object.fromEntries(ids.map((id, i) => [id, { c: i, w: 1, h: '01', t: now - i, g: 'B. “quoted” 中文' }])));
               LS.set('wrong', ids.slice(0, 1)); LS.set('done', { 'x/s1': 1 }); LS.set('wtext', { t1: 'line 1\\nline 2 ✓ 中文' }); LS.set('wrec', { 'k:1': { n: 1, last: 2, of: 3, bp: 66, t: now } }); LS.set('lang', 'both');
