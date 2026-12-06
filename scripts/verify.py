@@ -21,6 +21,7 @@ What it checks (exit code 1 if any FAIL):
   FAIL  save code round-trip, conflict merge, SAVE_KEEP/tm:* protection, resolved-mistake non-resurrection,
         undo, newer/other/invalid-fmt rejection, and damaged/cut-off checksum refusal
   FAIL  question id stability regression when --prev OLD.html is passed
+  FAIL  text that cannot be seen: its colour is (almost) the same as its background, in the light or the dark theme
   WARN  a built chapter with fewer than 8 chapter-test ('final') questions (unless --allow-template)
   WARN  a section with no widget AND no quiz (text only)
   WARN  a text-heavy section (> 450 words) with no widget
@@ -74,6 +75,24 @@ def watch_network(page, log):
     """Record and block every request that would leave the computer (the page must be fully offline)."""
     page.on("request", lambda r: log.append(r.url) if not re.match(r"^(file|data|blob|about|chrome|devtools):", r.url) else None)
     page.route(re.compile(r"^(https?|wss?|ftp)://"), lambda route: route.abort())
+
+
+# text whose colour is (almost) the background colour — e.g. a dark --code-bg chip with the normal ink colour
+LOW_CONTRAST_JS = r"""() => {
+  const rgba = s => { const m = s.match(/[\d.]+/g) || []; return m.length < 3 ? null : [+m[0], +m[1], +m[2], m.length > 3 ? +m[3] : 1]; };
+  const lum = c => { const f = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]); };
+  const bgOf = el => { for (let e = el; e; e = e.parentElement) { const cs = getComputedStyle(e); if (cs.backgroundImage !== 'none') return null; const c = rgba(cs.backgroundColor); if (c && c[3] > 0.5) return c; } return [255, 255, 255, 1]; };
+  const bad = [];
+  document.querySelectorAll('#page *').forEach(el => {
+    if (el.closest('svg') || !el.offsetWidth || !el.offsetHeight) return;
+    const own = [...el.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join('').trim(); if (!own) return;
+    const cs = getComputedStyle(el); if (cs.visibility !== 'visible' || +cs.opacity < 0.3) return;
+    const fg = rgba(cs.color), bg = bgOf(el); if (!fg || !bg || fg[3] < 0.5) return;
+    const a = lum(fg), b = lum(bg), ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+    if (ratio < 1.6) bad.push(own.slice(0, 30));
+  });
+  return bad;
+}"""
 
 
 def arg_value(args, flag):
@@ -225,6 +244,9 @@ def main():
               return { werr, qs, dk, widgets, quizzes, words, badAssets, merr, codes, brokenImg, noAlt };
             }""")
             name = r or "home"
+            unseen = pg.evaluate(LOW_CONTRAST_JS)
+            if unseen:
+                fails.append(f"{name}: {len(unseen)} piece(s) of text are invisible in the light theme (text colour ≈ background, e.g. {unseen[:3]}) — when you use --code-bg also set color: var(--code-ink)")
             if errs:
                 fails.append(f"{name}: JS error {errs[:2]}")
             if info["werr"]:
@@ -344,6 +366,16 @@ def main():
             if ix_errs:
                 fails.append(f"interaction smoke test JS error: {ix_errs[:2]}")
             fails += [f"interaction: {x}" for x in ix_bad]
+
+        # ---- dark theme: the same invisible-text check ----
+        pg.emulate_media(color_scheme="dark")
+        for r in routes:
+            pg.evaluate(f"location.hash = '#/{r}'")
+            pg.wait_for_timeout(120)
+            unseen = pg.evaluate(LOW_CONTRAST_JS)
+            if unseen:
+                fails.append(f"{r or 'home'}: {len(unseen)} piece(s) of text are invisible in the dark theme (text colour ≈ background, e.g. {unseen[:3]})")
+        pg.emulate_media(color_scheme="light")
 
         # ---- all configured language modes across ALL routes ----
         for lang in bank["langs"]:

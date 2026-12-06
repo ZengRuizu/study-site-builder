@@ -5,6 +5,7 @@ Run `scripts/verify.py` first (`--prev OLD.html` when updating an existing cours
 - no JavaScript error or `"Widget error"` on any page, in any configured language mode
 - no external / non-inline runtime assets (`<script src>`, `<link rel=stylesheet>`, non-`data:` `<img>`)
 - every image loads; images without `alt` text are a warning
+- no text is invisible: text colour (almost) equal to its background fails, in the light and in the dark theme
 - no network request at all while the page is used (verify blocks and reports any)
 - every question has an explanation; in 中文 mode no question, option pair, explanation, paragraph or heading is English only (verify warns)
 - no horizontal scrolling at 375 px (both collapsed and with `<details.rv>` expanded)

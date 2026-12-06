@@ -38,6 +38,8 @@ A widget is `SITE.widgets.name = (el, arg) => { … }`. Write state → `draw()`
 
 CSS classes ready to use inside widgets: `.w` (frame), `.wt` (title), `.row` (button row), `.btn` `.btn.sm` `.btn.pri`, `.in` (input), `.boxes > .box` (array cells; `.a` active, `.ok`, `.bad`, `.dim`), `.msg` (status line), `.pill`, `.mono`.
 
+Colours: use the theme variables (`--ink`, `--muted`, `--panel`, `--line`, `--accent`, `--accent-soft`, `--ok`, `--bad` …), never fixed colours, so the dark theme works. `--code-bg` is dark in **both** themes — anything on it needs `color: var(--code-ink)`. `verify.py` fails text whose colour is (almost) its background colour, in the light and in the dark theme.
+
 ### Built into the engine (data in `decks.js`)
 
 | Widget | Use it for | Data |
@@ -108,7 +110,8 @@ SITE.bank('ch1', [
   { g: 'final',   t: 'mcq',   … },   // chapter test: NEW variants only
 ]);
 ```
-- Optional on any question: `code` (shown highlighted), `codeLang`, `html` (e.g. an SVG), `ecode` (code inside the explanation), `id`.
+- Optional on any question: `code` (shown highlighted), `codeLang`, `html` (e.g. an SVG), `ecode` (code inside the explanation), `id`, `fig`.
+- **A question with a figure must also say what the figure shows in text**, because “Copy for AI marking” and the progress report are plain text. The engine reads, in order: `fig: [en, zh]` on the question (write it when the figure carries the answer: every node, edge, label, number), otherwise the `alt` of each `<img>`, the `aria-label` of each `<svg>` and any `data-ai="…"`. Automata from `FA.svg` describe themselves (states, start, accepting, every transition). A figure without any of these makes the copied prompt ask the student to attach a screenshot.
 - Fill answers are compared case-insensitively; spaces, brackets and commas are normalised; list every acceptable form.
 - **Ids are positional** (`ch1-1`, `ch1-2`, …) unless you set `id`. The mistake bank and stats are stored by id, so after students start using the page: **append new questions at the end of a bank** (or give explicit ids). Never insert in the middle or reorder. Same for widget record keys. See `references/design.md`.
 - Group names are free (`concept`, `trace`, `code`, `gen`, `final` …). `final` is the chapter test; `gen` holds generators.

@@ -2,6 +2,11 @@
 
 All notable changes to the skill. Dates are YYYY-MM-DD.
 
+## 2026-12-06
+- **Copy for AI marking** and the progress report now include the question's figure as text: `fig: [en, zh]` on the question, else `<img alt>`, `<svg aria-label>` or `data-ai`; when a figure has no text, the copy tells the student (and the AI) to attach a screenshot. Automata (`FA.svg`) describe themselves — `FA.describe(M)` lists alphabet, states, start, accepting states and every transition.
+- **`verify.py`** fails text that cannot be seen — its colour (almost) equal to its background — in the light and in the dark theme.
+- Fix: in bilingual mode the grey Chinese line on filled buttons and outline-tree roots was unreadable in the dark theme; it now takes the button's text colour.
+
 ## 2026-12-03
 - **SKILL.md**: the lecturer's exam briefing outranks past papers and your own judgement (ask for it; it decides `skip` / `must` and the mock format); findings are written to `<course folder>/notes/` so later sessions and helper agents continue from them; big courses are built in stages — blueprint, a pilot chapter the student tries, then the rest by marks; rules for splitting chapters between helper agents.
 - **`verify.py`**: fails on any network request while the page is used (requests are blocked and listed); warns on questions without an explanation and on English-only text in 中文 mode (per question, and per visible paragraph/heading of each section).

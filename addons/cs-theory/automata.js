@@ -123,6 +123,10 @@ FA.layout = M => {
   return { pos, r, W, H };
 };
 const faX = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+/** the machine in words — the SVG's aria-label, so screen readers and “Copy for AI marking” get the whole diagram */
+FA.describe = M => { const by = {}; M.edges.forEach(([f, a, t]) => { const k = f + '\u0001' + a; (by[k] = by[k] || []).push(t); });
+  return `${M.name ? M.name + ': ' : ''}${M.kind}. Alphabet {${M.alpha.join(', ')}}. States ${M.states.join(', ')}. Start state ${M.start}. Accepting: ${M.accept.length ? M.accept.join(', ') : 'none'}. Transitions: ${
+    Object.entries(by).map(([k, ts]) => { const [f, a] = k.split('\u0001'); return `${f} --${a}--> ${ts.length > 1 ? '{' + ts.join(', ') + '}' : ts[0]}`; }).join('; ') || 'none'}.`; };
 /** SVG string. opt.hl: states to highlight; opt.hlEdges: [[from, sym, to], …] to highlight; opt.max: max width in px */
 FA.svg = (M, opt = {}) => {
   const L = FA.layout(M), P = L.pos, r = L.r, id = 'fam' + (++FA._n), hl = new Set(opt.hl || []);
@@ -161,7 +165,7 @@ FA.svg = (M, opt = {}) => {
     out += `<text x="${x}" y="${y + 4.5}" text-anchor="middle" font-size="${s.length > 6 ? 11.5 : 14}" font-weight="700" font-family="var(--mono)" fill="var(--ink)">${faX(s)}</text>`;
   });
   const mk = (n, c) => `<marker id="${n}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="${c}"/></marker>`;
-  return `<svg class="fa-svg" viewBox="0 0 ${Math.ceil(L.W)} ${Math.ceil(L.H)}" width="100%" style="max-width:${Math.round(Math.min(opt.max || Infinity, L.W * 1.3))}px" role="img" aria-label="${faX((M.name ? M.name + ': ' : '') + M.kind + ' with states ' + M.states.join(', '))}"><defs>${mk(id, 'var(--ink)')}${mk(id + 'h', 'var(--accent)')}</defs>${out}</svg>`;
+  return `<svg class="fa-svg" viewBox="0 0 ${Math.ceil(L.W)} ${Math.ceil(L.H)}" width="100%" style="max-width:${Math.round(Math.min(opt.max || Infinity, L.W * 1.3))}px" role="img" aria-label="${faX(FA.describe(M)).replace(/"/g, '&quot;')}"><defs>${mk(id, 'var(--ink)')}${mk(id + 'h', 'var(--accent)')}</defs>${out}</svg>`;
 };
 
 /* ---------- question generators: { g: 'gen', t: 'gen', make: FA.genAccept('M1') } ---------- */

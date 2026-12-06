@@ -156,7 +156,7 @@ function recordAnswer(q, ok, inMistakes, id, given) {
   id = id || q.id; if (!id) return;
   const s = stats(); const r = s[id] || { c: 0, w: 0 }; ok ? r.c++ : r.w++; r.h = ((r.h || '') + (ok ? '1' : '0')).slice(-8); r.t = Date.now();
   if (given != null) r.g = String(given).slice(0, 120);                       // what the student answered last time
-  if (q.gen) { r.gq = plain(q.q[0]).slice(0, 200); r.ga = ansText(q).slice(0, 120); if (q.code) r.gc = q.code.slice(0, 400); }  // a random instance: keep the actual question
+  if (q.gen) { const f = figText(q).text; r.gq = plain(q.q[0]).slice(0, 200) + (f ? ` [figure: ${f.slice(0, 300)}]` : ''); r.ga = ansText(q).slice(0, 120); if (q.code) r.gc = q.code.slice(0, 400); }  // a random instance: keep the actual question
   s[id] = r; LS.set('stats', s);
   if (q.gen) return;
   const wb = new Set(LS.get('wrong', []));
@@ -164,6 +164,19 @@ function recordAnswer(q, ok, inMistakes, id, given) {
   LS.set('wrong', [...wb]);
 }
 function plain(h) { return String(h == null ? '' : h).replace(/<math\b[^>]*\balttext="([^"]*)"[\s\S]*?<\/math>/g, ' $$$1$$ ').replace(/<br\s*\/?>/g, ' / ').replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim(); }
+/** the figures of a question as text, for AI prompts and the progress report: q.fig ([en, zh] or a string) if the author wrote one,
+    else every <img alt>, aria-label (e.g. FA diagrams describe themselves) and data-ai="…" found in q.html / q.q.
+    { text, missing } — missing = figures (img / svg / canvas) that have no text, so the student should attach a screenshot. */
+function figText(q) {
+  if (q.fig) return { text: plain(Array.isArray(q.fig) ? q.fig[0] : q.fig), missing: 0 };
+  const h = [q.html, q.q && q.q[0]].filter(x => typeof x === 'string').join(' '), dec = s => s.replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+  const out = [], said = new Set(); let figs = 0, desc = 0;
+  h.replace(/<(img|svg|canvas)\b[^>]*>/gi, tag => { figs++;
+    const m = tag.match(/\s(?:data-ai|aria-label|alt)="([^"]+)"/i);
+    if (m) { desc++; const t = plain(dec(m[1])); if (!said.has(t)) { said.add(t); out.push(t); } } return tag; });
+  h.replace(/<(?!img|svg|canvas)\w+\b[^>]*\sdata-ai="([^"]+)"/gi, (_, t) => { t = plain(dec(t)); if (!said.has(t)) { said.add(t); out.push(t); } return _; });
+  return { text: out.join(' | '), missing: Math.max(0, figs - desc) };
+}
 function optPlain(o) { return plain(Array.isArray(o) ? o[0] : o); }
 function ansText(q) { const L = 'ABCDEFGH';
   if (q.t === 'mcq') return L[q.a] + '. ' + optPlain(q.o[q.a]);
@@ -187,17 +200,20 @@ function wRec(key, got, n, label) { const all = LS.get('wrec', {}); const r = al
 function wRecHTML(key) { const r = LS.get('wrec', {})[key]; return r ? `<span class="wrec">${T('Last', '上次')} ${r.last}/${r.of} · ${T('best', '最好')} ${r.bp != null ? r.bp : Math.min(100, Math.round((r.best || 0) / (r.of || 1) * 100))}% · ${T('done', '做过')} ${r.n}× · ${agoText(r.t)}</span>` : ''; }
 /* ---- written answers (t: 'rubric'): self-marking against the marking points, or hand to an AI to mark ---- */
 const ansLangName = () => ({ zh: 'Chinese (简体中文)', en: 'English', both: 'Chinese, keeping English technical terms' }[curLang()] || 'English');
+function figLines(q) { const f = figText(q);
+  const L = [f.text && `FIGURE (the question's diagram, written out as text): ${f.text}`, f.missing && `NOTE: the question has ${f.missing > 1 ? f.missing + ' pictures' : 'a picture'} not described here — the student should attach a screenshot; if none is attached, ask for one before marking.`].filter(Boolean);
+  return L; }
 function rubricPrompt(q, txt) {
   const pts = (q.rubric || []).map((x, i) => `${i + 1}. ${plain(Array.isArray(x) ? x[0] : x)}`);
   const model = q.model ? plain(Array.isArray(q.model) ? q.model[0] : q.model) : '';
   return [`You are the examiner for the course "${plain(enOnly((SITE.course.title || ['this course'])[0]))}". Mark this written answer strictly, the way the real exam would.`, '',
-    `QUESTION: ${plain(q.q[0])}`, '',
+    `QUESTION: ${plain(q.q[0])}`, '', ...figLines(q),
     pts.length ? `MARKING POINTS (${pts.length}):\n${pts.join('\n')}` : '', model ? `\nMODEL ANSWER: ${model}` : '', '',
     `STUDENT'S ANSWER:\n${txt || '(nothing written)'}`, '',
     `Reply in ${ansLangName()}. For each marking point: earned or not, quoting the student's words. Then the score${pts.length ? ` out of ${pts.length}` : ''}, the single most important fix, and a corrected version of the answer that keeps the student's own wording where it is right.`].filter(x => x !== '').join('\n');
 }
-async function copyOrShow(text, box) {   // clipboard, or a selected text box when the browser blocks it
-  try { await navigator.clipboard.writeText(text); box.innerHTML = `<span class="tag-ok">✓ ${T('Copied — paste it into any AI chat.', '已复制——粘贴到任意 AI 对话里即可。')}</span>`; }
+async function copyOrShow(text, box, note) {   // clipboard, or a selected text box when the browser blocks it; note: extra HTML after the ✓
+  try { await navigator.clipboard.writeText(text); box.innerHTML = `<span class="tag-ok">✓ ${T('Copied — paste it into any AI chat.', '已复制——粘贴到任意 AI 对话里即可。')}</span>${note ? ' ' + note : ''}`; }
   catch (e) { box.innerHTML = `<span class="tag-no">${T('Automatic copy was blocked — press Ctrl+C:', '浏览器拦截了自动复制——请按 Ctrl+C：')}</span><textarea readonly style="width:100%;min-height:120px;font-size:12.5px">${esc(text)}</textarea>`; const t = $('textarea', box); t.focus(); t.select(); }
 }
 
@@ -250,7 +266,7 @@ function renderQuestion(q, no, opts = {}) {
         : `<div class="row"><button class="btn sm pri rb-ok">✓ ${T('Got all key points', '要点基本答全')}</button><button class="btn sm rb-no">✗ ${T('Missed points (review)', '有遗漏（进错题本）')}</button></div>`;
       rh += `<div class="row"><button class="btn sm rb-ai">📋 ${T('Copy for AI marking', '复制给 AI 批改')}</button><span style="font-size:13px;color:var(--muted)">${T('Not sure a point counts? Let an AI mark it.', '拿不准某一点算不算？交给 AI 批改。')}</span></div><div class="rb-aimsg" style="font-size:14px"></div></div>`;
       res.innerHTML = rh;
-      $('.rb-ai', res).onclick = () => copyOrShow(rubricPrompt(cur, txt), $('.rb-aimsg', res));
+      $('.rb-ai', res).onclick = () => copyOrShow(rubricPrompt(cur, txt), $('.rb-aimsg', res), figText(cur).missing ? `<b>${T('This question has a picture — take a screenshot of it and paste that into the chat too.', '这道题有图——把图截下来，一起粘贴到对话里。')}</b>` : '');
       if (!allowGrade) return;
       const grade = (ok, got) => {
         if (el.dataset.done) return; el.dataset.done = 1;
@@ -692,7 +708,7 @@ Answer in ${langName}. Be direct and concise. Do not repeat this data back.`);
   if (wq.length) {
     L.push('', `## Written answers (${wq.length}) — self-marked against the marking points; check the marking`);
     wq.slice(0, 15).forEach(q => { const sc = WS[q.id];
-      L.push(`- **[${chName(q.c || q.ch)} · ${q.id}]** ${plain(q.q[0]).slice(0, 300)}${sc ? ` — self-score ${sc.got}/${sc.of}` : ''}`);
+      L.push(`- **[${chName(q.c || q.ch)} · ${q.id}]** ${plain(q.q[0]).slice(0, 300)}${figText(q).text ? ` [figure: ${figText(q).text.slice(0, 400)}]` : ''}${sc ? ` — self-score ${sc.got}/${sc.of}` : ''}`);
       if (q.rubric && q.rubric.length) L.push(`  - marking points: ${q.rubric.map(x => plain(Array.isArray(x) ? x[0] : x)).join(' | ').slice(0, 500)}`);
       L.push(`  - student wrote: ${WT[q.id].replace(/\s+/g, ' ').slice(0, 700)}`); });
   }
@@ -701,9 +717,9 @@ Answer in ${langName}. Be direct and concise. Do not repeat this data back.`);
   if (!weak.length) L.push('None.');
   weak.slice(0, 80).forEach(q => {
     const r = S[q.id], gen = q.t === 'gen';
-    const text = gen ? (r.gq || `random ${q.g} drill`) : plain(q.q[0]);
+    const text = gen ? (r.gq || `random ${q.g} drill`) : plain(q.q[0]) + (figText(q).text ? ` [figure: ${figText(q).text.slice(0, 400)}]` : '');
     const code = gen ? r.gc : q.code;
-    L.push(`- **[${chName(q.c || q.ch)} · ${q.ch}/${q.g}${gen ? ' · random' : ''}]** ${text.slice(0, 260)}`);
+    L.push(`- **[${chName(q.c || q.ch)} · ${q.ch}/${q.g}${gen ? ' · random' : ''}]** ${text.slice(0, 700)}`);
     if (code) L.push('  ```' + (q.codeLang || C.codeLang || ''), ...code.trim().split('\n').slice(0, 12).map(x => '  ' + x), '  ```');
     if (!gen && (q.t === 'mcq' || q.t === 'multi')) L.push(`  - options: ${q.o.map((o, i) => 'ABCDEFGH'[i] + '. ' + optPlain(o)).join(' | ').slice(0, 400)}`);
     L.push(`  - correct: ${gen ? (r.ga || '?') : ansText(q)} · student last answered: ${r.g != null ? r.g : '(not recorded)'} · history: ${hist(r.h) || r.c + '✓ ' + r.w + '✗'} (${r.c}✓ ${r.w}✗)${wr.has(q.id) ? ' · in mistake bank' : ''}`);
