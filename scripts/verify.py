@@ -17,7 +17,8 @@ What it checks (exit code 1 if any FAIL):
         a random generator that throws or returns an invalid question
   FAIL  chapter-test ('final') repeating section/other-bank questions or self-duplicating
   FAIL  a question without the "Don't know" button (including inside mock exam)
-  FAIL  interaction smoke tests (Don't know recording, mock exam submit, widget buttons, keepPos)
+  FAIL  interaction smoke tests (Don't know recording, answers kept after “Mark as done” and after coming back,
+        mock exam submit, widget buttons, keepPos)
   FAIL  save code round-trip, conflict merge, SAVE_KEEP/tm:* protection, resolved-mistake non-resurrection,
         undo, newer/other/invalid-fmt rejection, and damaged/cut-off checksum refusal
   FAIL  question id stability regression when --prev OLD.html is passed
@@ -291,6 +292,14 @@ def main():
                   if (dkBtn) {
                     dkBtn.click();
                     if (!document.querySelector('#page .q.wrong .fb.no')) bad.push('clicking Don\\'t know did not mark question wrong');
+                    const db = document.getElementById('donebtn');
+                    if (db && typeof qmem === 'function') {   // marking the section done must not wipe the answers on the page
+                      db.click(); await new Promise(r => setTimeout(r, 80));
+                      if (!document.querySelector('#page .q .fb')) bad.push('clicking “Mark this section as done” wiped the answers on the page');
+                      db.click(); location.hash = '#/'; await new Promise(r => setTimeout(r, 80)); location.hash = '#/' + sec.ch + '/' + sec.s; await new Promise(r => setTimeout(r, 150));
+                      if (!document.querySelector('#page .q .fb')) bad.push('answers in a section quiz are not shown again after leaving and coming back');
+                      sessionStorage.clear();
+                    }
                   }
                 }
               }

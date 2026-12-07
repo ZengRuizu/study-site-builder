@@ -689,21 +689,31 @@ function renderQuestion(q, no, opts = {}) {
   el._cur = () => cur;
   return el;
 }
+/* answers given in a quiz on a section page, kept for this browser tab (12 h) so a redraw or coming back shows them again;
+   Reset / Shuffle forget them. { [quizKey]: { [questionId]: { r: raw answer, t } } } */
+const QMEM_MS = 12 * 3600e3;
+function qmem(k) { try { const m = JSON.parse(sessionStorage.getItem(lsKey('qmem')) || '{}'); return k ? m[k] || {} : m; } catch (e) { return {}; } }
+function qmemSet(k, v) { try { const m = qmem(); if (v && Object.keys(v).length) m[k] = v; else delete m[k]; sessionStorage.setItem(lsKey('qmem'), JSON.stringify(m)); } catch (e) { } }
 function renderQuizList(container, list, opts = {}) {
   container.innerHTML = '';
   const bar = document.createElement('div'); bar.className = 'qbar';
   let answered = 0, right = 0;
-  const all = opts._all || list, cnt = { new: 0, review: 0, mastered: 0 }; all.forEach(q => cnt[qState(q.id)]++);
-  const todo = all.filter(q => qState(q.id) !== 'mastered');
-  const upd = () => { bar.innerHTML = `<b>${opts.title ? T(opts.title[0], opts.title[1]) : T('Practice', '练习')}</b><span>${T('Answered', '已答')} ${answered}/${list.length}</span><span style="color:var(--ok)">${T('Correct', '正确')} ${right}</span>
+  const all = opts._all || list, keep = opts.keep;
+  const forget = () => { if (keep) { const m = qmem(keep); all.forEach(q => delete m[q.id]); qmemSet(keep, m); } };
+  const upd = () => { const cnt = { new: 0, review: 0, mastered: 0 }; all.forEach(q => cnt[qState(q.id)]++);
+    const todo = all.filter(q => qState(q.id) !== 'mastered'), S = stats(), tried = all.filter(q => S[q.id] && S[q.id].c + S[q.id].w), lastOk = tried.filter(q => /1$/.test(S[q.id].h || '')).length;
+    bar.innerHTML = `<b>${opts.title ? T(opts.title[0], opts.title[1]) : T('Practice', '练习')}</b><span>${T('Answered', '已答')} ${answered}/${list.length}</span><span style="color:var(--ok)">${T('Correct', '正确')} ${right}</span>
+      ${opts.noHist || !tried.length ? '' : `<span style="color:var(--muted)">${T(`Done before: ${tried.length}/${all.length}, right last time: ${lastOk}`, `做过 ${tried.length}/${all.length} 题，上次答对 ${lastOk}`)}</span>`}
       ${opts.noHist ? '' : `<span class="mast" title="Mastered = last two attempts right / 已掌握 = 最近两次都答对"><i class="y"></i>${cnt.mastered} ${T('mastered', '已掌握')} <i class="n"></i>${cnt.review} ${T('to review', '待复习')} <i></i>${cnt.new} ${T('new', '未做')}</span>`}
       <span class="sp" style="flex:1"></span>${opts.noHist ? '' : opts._all ? `<button class="btn sm fa">${T('Show all', '显示全部')} (${all.length})</button>` : todo.length && todo.length < all.length ? `<button class="btn sm pri fo">${T('Only not mastered', '只练没掌握的')} (${todo.length})</button>` : ''}<button class="btn sm rs">${T('Reset', '重做')}</button>${opts.shuffle !== false ? `<button class="btn sm sh">${T('Shuffle', '打乱顺序')}</button>` : ''}`;
-    $('.rs', bar).onclick = () => renderQuizList(container, list, opts);
+    $('.rs', bar).onclick = () => { forget(); renderQuizList(container, list, opts); };
     const fo = $('.fo', bar); if (fo) fo.onclick = () => renderQuizList(container, todo, Object.assign({}, opts, { _all: all }));
     const fa = $('.fa', bar); if (fa) fa.onclick = () => { const o = Object.assign({}, opts); delete o._all; renderQuizList(container, all, o); };
-    const sh = $('.sh', bar); if (sh) sh.onclick = () => renderQuizList(container, shuffle(list), opts); };
+    const sh = $('.sh', bar); if (sh) sh.onclick = () => { forget(); renderQuizList(container, shuffle(list), opts); }; };
   upd(); container.appendChild(bar);
-  list.forEach((q, i) => container.appendChild(renderQuestion(q, i + 1, Object.assign({}, opts, { onAnswer: ok => { answered++; if (ok) right++; upd(); } }))));
+  const els = list.map((q, i) => { const el = renderQuestion(q, i + 1, Object.assign({}, opts, { onAnswer: (ok, cur, raw) => { answered++; if (ok) right++; upd();
+    if (keep && q.id && q.t !== 'gen' && raw) { const m = qmem(keep), old = m[q.id]; if (!old || JSON.stringify(old.r) !== JSON.stringify(raw)) { m[q.id] = { r: raw, t: Date.now() }; qmemSet(keep, m); } } } })); container.appendChild(el); return el; });
+  if (keep) { const m = qmem(keep); list.forEach((q, i) => { const s = m[q.id]; if (s && Date.now() - s.t < QMEM_MS && els[i]._replay) els[i]._replay(s.r); }); }
   if (!list.length) container.insertAdjacentHTML('beforeend', `<p>${T('No questions here yet.', '这里还没有题。')}</p>`);
 }
 
@@ -957,7 +967,7 @@ function mountDynamic(root) {
   $$('.quizmount', root).forEach(el => {
     const list = (SITE.banks[el.dataset.ch] || []).filter(q => (!el.dataset.g || el.dataset.g.split(',').includes(q.g)) && (!el.dataset.tag || q.c === el.dataset.tag));
     const title = el.dataset.title ? JSON.parse(el.dataset.title) : ['Check yourself', '自测一下'];
-    renderQuizList(el, list, { title, shuffle: false });
+    renderQuizList(el, list, { title, shuffle: false, keep: ['quiz', el.dataset.ch, el.dataset.g, el.dataset.tag].join(':') });
   });
 }
 function render() {
@@ -975,12 +985,12 @@ function render() {
   const { ch, s } = flat[idx], key = sectionKey(ch, s);
   renderSide(key);
   const prev = flat[idx - 1], next = flat[idx + 1];
-  const isDone = !!done()[key];
   page.innerHTML = `<div class="crumb">${ch.num} · ${T(ch.t[0], ch.t[1])}</div><h1>${T(s.t[0], s.t[1])}</h1>` + focusBanner(ch, s, ch.sections[0] === s) +
     (typeof s.html === 'function' ? s.html() : s.html) +
-    `<div class="done-row"><button class="btn ${isDone ? '' : 'pri'}" id="donebtn">${isDone ? T('✓ Marked as done (click to undo)', '✓ 已完成（点击取消）') : T('Mark this section as done', '标记本节已完成')}</button></div>` +
+    `<div class="done-row"><button class="btn" id="donebtn"></button></div>` +
     `<div class="navbtns"><div>${prev ? `<a class="btn" href="#/${sectionKey(prev.ch, prev.s)}">← ${T(prev.s.t[0], prev.s.t[1])}</a>` : ''}</div><div>${next ? `<a class="btn pri" href="#/${sectionKey(next.ch, next.s)}">${T(next.s.t[0], next.s.t[1])} →</a>` : ''}</div></div>`;
-  $('#donebtn').onclick = () => { markDone(key, !isDone); render(); };
+  const db = $('#donebtn'), paintDone = () => { const on = !!done()[key]; db.className = 'btn' + (on ? '' : ' pri'); db.innerHTML = on ? T('✓ Marked as done (click to undo)', '✓ 已完成（点击取消）') : T('Mark this section as done', '标记本节已完成'); };
+  paintDone(); db.onclick = () => { markDone(key, !done()[key]); paintDone(); renderSide(key); };   // no page redraw: answers on the page stay
   mountDynamic(page);
   bindBudget(page);
   if (!render.keepScroll) window.scrollTo(0, 0);

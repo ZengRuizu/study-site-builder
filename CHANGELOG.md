@@ -2,6 +2,11 @@
 
 All notable changes to the skill. Dates are YYYY-MM-DD.
 
+## 2026-12-07
+- Fix: **“Mark this section as done” wiped the quiz answers** on the page (the page was redrawn and jumped to the top). The button now updates in place; quizzes on section pages also remember this tab's answers for 12 hours, so leaving and coming back, switching language or reloading shows them again (**Reset** / **Shuffle** forget them).
+- The quiz bar updates as you answer and says what you did before: “Done before: 12/15, right last time: 9”.
+- `verify.py` checks that answers survive “Mark as done” and leaving and coming back.
+
 ## 2026-12-06
 - **Copy for AI marking** and the progress report now include the question's figure as text: `fig: [en, zh]` on the question, else `<img alt>`, `<svg aria-label>` or `data-ai`; when a figure has no text, the copy tells the student (and the AI) to attach a screenshot. Automata (`FA.svg`) describe themselves — `FA.describe(M)` lists alphabet, states, start, accepting states and every transition.
 - **`verify.py`** fails text that cannot be seen — its colour (almost) equal to its background — in the light and in the dark theme.
